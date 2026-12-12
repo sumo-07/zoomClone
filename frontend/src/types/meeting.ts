@@ -40,6 +40,7 @@ export interface Participant {
   is_camera_off: boolean;
   is_screen_sharing?: boolean;
   is_waiting?: boolean;
+  allow_multi_pin?: boolean;
   joined_at?: string;
 }
 
@@ -90,14 +91,20 @@ export type ControlAction =
   | "remove"
   | "end"
   | "ask_unmute"
+  | "ask_start_video"
   | "admit"
-  | "deny";
+  | "deny"
+  | "rename"
+  | "make_host"
+  | "put_in_waiting_room"
+  | "allow_multi_pin";
 
 export type WaitingRoomStatus = "waiting" | "admitted" | "denied" | "ended" | "left";
 
 export interface ControlPayload {
   action: ControlAction;
   target_participant_id?: string;
+  display_name?: string;
 }
 
 export type WSMessageType =
@@ -110,6 +117,9 @@ export type WSMessageType =
   | "participant-updated"
   | "force-mute"
   | "ask-unmute"
+  | "ask-start-video"
+  | "host-changed"
+  | "moved-to-waiting-room"
   | "removed"
   | "meeting-ended"
   | "ping"
@@ -127,4 +137,6 @@ export interface WSMessage {
   sdp?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit;
   reason?: string;
+  role?: string;
+  host_token?: string;
 }

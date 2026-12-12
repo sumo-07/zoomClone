@@ -73,7 +73,7 @@ export function VideoTile({
           ref={videoRef}
           className={videoClasses}
           autoPlay
-          muted={isLocal}
+          muted={isLocal || participant.is_muted}
           playsInline
         />
       ) : (

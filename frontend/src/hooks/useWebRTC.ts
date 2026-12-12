@@ -19,8 +19,12 @@ export interface UseWebRTCOptions {
   livekitUrl?: string | null;
   livekitToken?: string | null;
   enabled: boolean;
+  isMuted: boolean;
   onForceMute?: () => void;
   onAskUnmute?: () => void;
+  onAskStartVideo?: () => void;
+  onHostChanged?: (role: string, hostToken?: string) => void;
+  onMovedToWaitingRoom?: () => void;
   onRemoved?: (reason?: string) => void;
   onMeetingEnded?: () => void;
 }
@@ -65,8 +69,12 @@ export function useWebRTC({
   livekitUrl,
   livekitToken,
   enabled,
+  isMuted,
   onForceMute,
   onAskUnmute,
+  onAskStartVideo,
+  onHostChanged,
+  onMovedToWaitingRoom,
   onRemoved,
   onMeetingEnded,
 }: UseWebRTCOptions): UseWebRTCReturn {
@@ -82,14 +90,16 @@ export function useWebRTC({
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const localStreamRef = useRef<MediaStream | null>(localStream);
+  const isMutedRef = useRef(isMuted);
+  isMutedRef.current = isMuted;
   const intentionalCloseRef = useRef(false);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectAttemptRef = useRef(0);
 
   // Keep latest callbacks in refs so WS listeners never go stale
-  const callbacksRef = useRef({ onForceMute, onAskUnmute, onRemoved, onMeetingEnded });
-  callbacksRef.current = { onForceMute, onAskUnmute, onRemoved, onMeetingEnded };
+  const callbacksRef = useRef({ onForceMute, onAskUnmute, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded });
+  callbacksRef.current = { onForceMute, onAskUnmute, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded };
 
   const syncLocalTracksToRoom = useCallback(async (room: Room, stream: MediaStream | null) => {
     if (!stream || room.state !== ConnectionState.Connected) return;
@@ -134,6 +144,34 @@ export function useWebRTC({
     }
   }, []);
 
+  const applyLocalAudioMute = useCallback(async () => {
+    const muted = isMutedRef.current;
+    localStreamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = !muted;
+    });
+    peersRef.current.forEach((peer) => {
+      peer.getSenders().forEach((sender) => {
+        if (sender.track?.kind === "audio") sender.track.enabled = !muted;
+      });
+    });
+    const room = roomRef.current;
+    if (room?.state === ConnectionState.Connected) {
+      const publication = Array.from(room.localParticipant.audioTrackPublications.values())[0];
+      if (publication?.track) {
+        try {
+          if (muted) await publication.track.mute();
+          else await publication.track.unmute();
+        } catch {
+          // Keep local capture active; the underlying track's enabled state is the fallback.
+        }
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void applyLocalAudioMute();
+  }, [applyLocalAudioMute, isMuted]);
+
   const rebuildRemoteStream = useCallback((participant: RemoteParticipant) => {
     const identity = participant.identity;
     if (!identity) return;
@@ -175,7 +213,8 @@ export function useWebRTC({
     if (!localStream) return;
 
     if (roomRef.current && roomRef.current.state === ConnectionState.Connected) {
-      void syncLocalTracksToRoom(roomRef.current, localStream);
+      const room = roomRef.current;
+      void syncLocalTracksToRoom(room, localStream).then(applyLocalAudioMute);
     }
 
     peersRef.current.forEach((pc) => {
@@ -189,7 +228,7 @@ export function useWebRTC({
         }
       });
     });
-  }, [localStream, syncLocalTracksToRoom]);
+  }, [localStream, syncLocalTracksToRoom, applyLocalAudioMute]);
 
   const setInitialParticipants = useCallback((list: Participant[]) => {
     setParticipants(list.map((p) => normalizeParticipant(p)));
@@ -201,6 +240,7 @@ export function useWebRTC({
       ws.send(JSON.stringify(msg));
     }
   }, []);
+
 
   const closePeerConnection = useCallback((peerId: string) => {
     const pc = peersRef.current.get(peerId);
@@ -578,6 +618,18 @@ export function useWebRTC({
             callbacksRef.current.onAskUnmute?.();
             break;
           }
+          case "ask-start-video": {
+            callbacksRef.current.onAskStartVideo?.();
+            break;
+          }
+          case "host-changed": {
+            callbacksRef.current.onHostChanged?.(msg.role ?? "participant", msg.host_token);
+            break;
+          }
+          case "moved-to-waiting-room": {
+            callbacksRef.current.onMovedToWaitingRoom?.();
+            break;
+          }
           case "removed": {
             intentionalCloseRef.current = true;
             disconnect();
@@ -659,6 +711,7 @@ export function useWebRTC({
         room.remoteParticipants.forEach((p) => rebuildRemoteStream(p));
         if (localStreamRef.current) {
           await syncLocalTracksToRoom(room, localStreamRef.current);
+          await applyLocalAudioMute();
         }
       } catch {
         // LiveKit connection failure; WS remains active and disconnect() cleans up
@@ -688,6 +741,7 @@ export function useWebRTC({
     closePeerConnection,
     createAndSendOffer,
     disconnect,
+    applyLocalAudioMute,
     flushPendingIce,
     getOrCreatePeerConnection,
     rebuildRemoteStream,

@@ -20,6 +20,7 @@ class Participant(Base):
     is_muted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_video_on: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_waiting: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    allow_multi_pin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_removed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)

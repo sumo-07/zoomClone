@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef } from "react";
 import type { Participant } from "@/types/meeting";
 import type { VideoViewMode } from "./MeetingTopBar";
 import { VideoTile } from "./VideoTile";
@@ -14,6 +14,8 @@ interface VideoGridProps {
   viewMode: VideoViewMode;
   hideSelfView?: boolean;
   controlsVisible: boolean;
+  pinnedIds: string[];
+  onTogglePin: (participantId: string) => void;
 }
 
 function getGridClass(count: number): string {
@@ -32,8 +34,9 @@ export function VideoGrid({
   viewMode,
   hideSelfView = false,
   controlsVisible,
+  pinnedIds,
+  onTogglePin,
 }: VideoGridProps) {
-  const [pinnedId, setPinnedId] = useState<string | null>(null);
   const presentationRef = useRef<HTMLDivElement>(null);
 
   const visibleParticipants = useMemo(
@@ -46,8 +49,8 @@ export function VideoGrid({
 
   const primaryParticipant = useMemo(() => {
     if (visibleParticipants.length === 0) return null;
-    if (pinnedId) {
-      const pinned = visibleParticipants.find((p) => p.id === pinnedId);
+    if (pinnedIds.length) {
+      const pinned = visibleParticipants.find((p) => p.id === pinnedIds[0]);
       if (pinned) return pinned;
     }
     const screenSharer = visibleParticipants.find((p) => p.is_screen_sharing);
@@ -64,7 +67,7 @@ export function VideoGrid({
     if (firstRemote) return firstRemote;
 
     return visibleParticipants[0];
-  }, [visibleParticipants, pinnedId, localParticipantId]);
+  }, [visibleParticipants, pinnedIds, localParticipantId]);
 
   if (visibleParticipants.length === 0) {
     return (
@@ -78,10 +81,10 @@ export function VideoGrid({
 
   const screenSharer = visibleParticipants.find((p) => p.is_screen_sharing);
 
-  if ((viewMode === "speaker" || pinnedId || screenSharer) && primaryParticipant) {
-    const stripParticipants = visibleParticipants.filter(
-      (p) => p.id !== primaryParticipant.id
-    );
+  if ((viewMode === "speaker" || pinnedIds.length > 0 || screenSharer) && primaryParticipant) {
+    const stripParticipants = visibleParticipants
+      .filter((p) => p.id !== primaryParticipant.id)
+      .sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
     const isPrimaryLocal = primaryParticipant.id === localParticipantId;
     const primaryStream = isPrimaryLocal
       ? localStream
@@ -106,8 +109,8 @@ export function VideoGrid({
                   isLocal={isLocal}
                   compact
                   isActiveSpeaker={!p.is_muted}
-                  onPin={() => setPinnedId((current) => current === p.id ? null : p.id)}
-                  isPinned={pinnedId === p.id}
+                  onPin={() => onTogglePin(p.id)}
+                  isPinned={pinnedIds.includes(p.id)}
                 />
               );
             })}
@@ -120,8 +123,8 @@ export function VideoGrid({
             stream={primaryStream}
             isLocal={isPrimaryLocal}
             isActiveSpeaker={!primaryParticipant.is_muted}
-            onPin={() => setPinnedId((current) => current === primaryParticipant.id ? null : primaryParticipant.id)}
-            isPinned={pinnedId === primaryParticipant.id}
+            onPin={() => onTogglePin(primaryParticipant.id)}
+            isPinned={pinnedIds.includes(primaryParticipant.id)}
             onFullscreen={primaryParticipant.is_screen_sharing ? () => {
               const element = presentationRef.current;
               if (!element) return;
@@ -154,8 +157,8 @@ export function VideoGrid({
             stream={stream}
             isLocal={isLocal}
             isActiveSpeaker={!p.is_muted}
-            onPin={() => setPinnedId((current) => current === p.id ? null : p.id)}
-            isPinned={pinnedId === p.id}
+            onPin={() => onTogglePin(p.id)}
+            isPinned={pinnedIds.includes(p.id)}
           />
         );
       })}

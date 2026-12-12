@@ -316,6 +316,19 @@
   color: #FCA5A5;
 }
 
+.menuDivider { height: 1px; margin: 5px 0; background: #55565a; }
+
+.reportBackdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 18px; background: rgb(0 0 0 / 65%); }
+.reportDialog { display: flex; flex-direction: column; gap: 14px; width: min(420px, 100%); padding: 20px; border: 1px solid #424348; border-radius: 12px; background: #252629; color: #f7f9fa; box-shadow: 0 20px 50px rgb(0 0 0 / 45%); }
+.reportDialog h3 { font-size: 17px; font-weight: 600; }
+.reportDialog label { display: grid; gap: 7px; color: #c6c9ce; font-size: 13px; }
+.reportDialog select, .reportDialog textarea { width: 100%; padding: 9px 10px; border: 1px solid #484a50; border-radius: 7px; background: #1d1e20; color: #f7f9fa; }
+.reportDialog textarea { min-height: 92px; resize: vertical; }
+.reportActions { display: flex; justify-content: flex-end; gap: 8px; }
+.reportActions button { min-height: 34px; padding: 0 12px; border: 1px solid #47494e; border-radius: 7px; color: #f7f9fa; }
+.reportActions button[type="submit"] { border-color: #0e78f5; background: #0e78f5; }
+.reportError { color: #ff8e8e; font-size: 13px; }
+
 .menuItemDanger:hover {
   background-color: var(--status-danger);
   color: #FFFFFF;
