@@ -82,7 +82,7 @@
 .splitLabelRow {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .splitTextBtn {
@@ -100,16 +100,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background-color: #F1F4F6;
+  padding: 2px;
+  border-radius: 4px;
+  background-color: transparent;
   color: #555B62;
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .splitCaretBtn:hover {
-  background-color: #DFE3E8;
+  background-color: #F1F4F6;
   color: #232333;
 }
 

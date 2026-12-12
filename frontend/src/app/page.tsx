@@ -32,6 +32,9 @@ export default function DashboardPage() {
   const router = useRouter();
   const [activeSection, setActiveSection] = useState<RailSection>("home");
   const [meetingTab, setMeetingTab] = useState<MeetingListTab>("upcoming");
+  const [activeQuickPill, setActiveQuickPill] = useState<
+    "recordings" | "summaries" | "notes" | null
+  >(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -173,8 +176,11 @@ export default function DashboardPage() {
                 <div className={styles.quickPills} aria-label="Quick access">
                   <button
                     type="button"
-                    className={`${styles.quickPill} ${meetingTab === "recent" ? styles.quickPillActive : ""}`}
-                    onClick={() => setMeetingTab("recent")}
+                    className={`${styles.quickPill} ${activeQuickPill === "recordings" ? styles.quickPillActive : ""}`}
+                    onClick={() => {
+                      setActiveQuickPill("recordings");
+                      setMeetingTab("recent");
+                    }}
                   >
                     <span className={`${styles.pillCircle} ${styles.pillRose}`}>
                       <RecordingsIcon size={15} />
@@ -184,8 +190,11 @@ export default function DashboardPage() {
 
                   <button
                     type="button"
-                    className={`${styles.quickPill} ${meetingTab === "upcoming" ? styles.quickPillActive : ""}`}
-                    onClick={() => setMeetingTab("upcoming")}
+                    className={`${styles.quickPill} ${activeQuickPill === "summaries" ? styles.quickPillActive : ""}`}
+                    onClick={() => {
+                      setActiveQuickPill("summaries");
+                      setMeetingTab("upcoming");
+                    }}
                   >
                     <span className={`${styles.pillCircle} ${styles.pillIndigo}`}>
                       <SparklesIcon size={15} />
@@ -195,12 +204,13 @@ export default function DashboardPage() {
 
                   <button
                     type="button"
-                    className={styles.quickPill}
-                    onClick={() =>
+                    className={`${styles.quickPill} ${activeQuickPill === "notes" ? styles.quickPillActive : ""}`}
+                    onClick={() => {
+                      setActiveQuickPill("notes");
                       setMeetingTab((prev) =>
                         prev === "recent" ? "upcoming" : "recent"
-                      )
-                    }
+                      );
+                    }}
                   >
                     <span className={`${styles.pillCircle} ${styles.pillSky}`}>
                       <NotesIcon size={15} />

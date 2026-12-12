@@ -8,7 +8,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 
 .navGroup {
@@ -71,14 +71,14 @@
 .weekdayRow {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .weekdayCell {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 24px;
+  height: 20px;
   font-size: 11px;
   font-weight: 600;
   color: #747B88;
@@ -87,7 +87,7 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
+  gap: 1px 2px;
 }
 
 .dayBtn {
@@ -96,8 +96,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 30px;
-  width: 30px;
+  height: 25px;
+  width: 25px;
   margin: 0 auto;
   border-radius: 9999px;
   border: 1px solid transparent;
@@ -145,9 +145,9 @@
 
 .dot {
   position: absolute;
-  bottom: 2px;
-  width: 4px;
-  height: 4px;
+  bottom: 1px;
+  width: 3px;
+  height: 3px;
   border-radius: 9999px;
   background-color: #0E71EB;
 }
