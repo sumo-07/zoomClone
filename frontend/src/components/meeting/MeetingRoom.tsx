@@ -10,6 +10,7 @@ import { ControlBar } from "./ControlBar";
 import { MeetingTopBar, type VideoViewMode } from "./MeetingTopBar";
 import { ParticipantsSidebar } from "./ParticipantsSidebar";
 import { VideoGrid } from "./VideoGrid";
+import { CloseIcon } from "@/components/Icons";
 import styles from "./MeetingRoom.module.css";
 
 interface MeetingRoomProps {
@@ -38,6 +39,8 @@ export function MeetingRoom({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [topPopoverOpen, setTopPopoverOpen] = useState(false);
   const [barPopoverOpen, setBarPopoverOpen] = useState(false);
+  const [hasConnectedOnce, setHasConnectedOnce] = useState(false);
+  const [permissionToastDismissed, setPermissionToastDismissed] = useState(false);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleForceMute = useCallback(() => {
@@ -65,6 +68,7 @@ export function MeetingRoom({
     participants,
     remoteStreams,
     isReconnecting,
+    isConnected,
     setInitialParticipants,
     replaceVideoTrack,
     disconnect,
@@ -84,6 +88,20 @@ export function MeetingRoom({
   useEffect(() => {
     setInitialParticipants(initialParticipants);
   }, [initialParticipants, setInitialParticipants]);
+
+  useEffect(() => {
+    if (isConnected) {
+      setHasConnectedOnce(true);
+    }
+  }, [isConnected]);
+
+  useEffect(() => {
+    if (media.permissionError) {
+      setPermissionToastDismissed(false);
+    }
+  }, [media.permissionError]);
+
+  const isInitialConnecting = !hasConnectedOnce && !isConnected;
 
   // Keep local participant's live media state reflected immediately in the grid/sidebar
   const mergedParticipants = participants.map((p) =>
@@ -227,7 +245,8 @@ export function MeetingRoom({
     topPopoverOpen ||
     barPopoverOpen ||
     askUnmuteOpen ||
-    isReconnecting;
+    isReconnecting ||
+    isInitialConnecting;
 
   const resetHideTimer = useCallback(() => {
     setControlsVisible(true);
@@ -297,6 +316,33 @@ export function MeetingRoom({
       />
 
       <div className={styles.stage}>
+        {media.permissionError && !permissionToastDismissed && (
+          <div className={styles.permissionToast} role="status" aria-live="polite">
+            <span className={styles.permissionToastText}>
+              Please enable access to your microphone and camera for the best experience.
+            </span>
+            <button
+              type="button"
+              className={styles.permissionToastRetry}
+              onClick={() => {
+                setPermissionToastDismissed(false);
+                void media.retryMedia();
+              }}
+              disabled={media.isLoading}
+            >
+              {media.isLoading ? "Retrying..." : "Retry"}
+            </button>
+            <button
+              type="button"
+              className={styles.permissionToastDismiss}
+              onClick={() => setPermissionToastDismissed(true)}
+              aria-label="Dismiss media permission notice"
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        )}
+
         <VideoGrid
           participants={displayParticipants}
           localParticipantId={localParticipant.id}
@@ -306,6 +352,13 @@ export function MeetingRoom({
           hideSelfView={hideSelfView}
           controlsVisible={effectiveControlsVisible}
         />
+
+        {isInitialConnecting && (
+          <div className={styles.joiningOverlay} role="status" aria-live="polite">
+            <div className={styles.joiningSpinner} aria-hidden="true" />
+            <span className={styles.joiningText}>Joining Meeting...</span>
+          </div>
+        )}
 
         {isParticipantsOpen && (
           <ParticipantsSidebar
@@ -323,6 +376,7 @@ export function MeetingRoom({
       </div>
 
       <ControlBar
+        meetingCode={meeting.code}
         isMuted={media.isMuted}
         isCameraOff={media.isCameraOff}
         isScreenSharing={media.isScreenSharing}
@@ -330,6 +384,11 @@ export function MeetingRoom({
         participantCount={displayParticipants.length}
         isHost={localParticipant.is_host}
         isVisible={effectiveControlsVisible}
+        disabled={isInitialConnecting}
+        viewMode={viewMode}
+        onChangeViewMode={setViewMode}
+        hideSelfView={hideSelfView}
+        onToggleHideSelfView={() => setHideSelfView((prev) => !prev)}
         onToggleMic={handleToggleMic}
         onToggleCamera={handleToggleCamera}
         onToggleParticipants={() => setIsParticipantsOpen((o) => !o)}

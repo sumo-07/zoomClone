@@ -172,16 +172,70 @@
   gap: 10px;
 }
 
-.shieldBadge {
+.shieldWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.shieldBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: 9999px;
   background-color: rgba(35, 197, 94, 0.16);
   color: var(--status-success);
   flex-shrink: 0;
+  transition: background-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.shieldBtn:hover,
+.shieldBtnActive {
+  background-color: rgba(35, 197, 94, 0.26);
+}
+
+.shieldPopover {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 60;
+  width: 248px;
+  padding: 12px 14px;
+  background-color: #1f1f1f;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shieldPopoverHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shieldPopoverIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--status-success);
+  flex-shrink: 0;
+}
+
+.shieldPopoverTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.shieldPopoverDesc {
+  font-size: 12px;
+  color: var(--text-on-dark-muted);
+  line-height: 1.4;
 }
 
 .viewWrap {

@@ -21,6 +21,11 @@
   pointer-events: none;
 }
 
+.barDisabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .leftGroup,
 .centerGroup {
   display: flex;
@@ -111,6 +116,45 @@
   background-color: rgba(255, 255, 255, 0.1);
 }
 
+.moreWrap {
+  position: relative;
+}
+
+.moreBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 64px;
+  height: 48px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-on-dark);
+  transition: background-color var(--transition-fast);
+}
+
+.moreBtn:hover,
+.moreBtnActive {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.moreMenu {
+  width: 228px;
+}
+
+.moreMenuItemLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.moreMenuHint {
+  font-size: 11px;
+  color: var(--text-on-dark-muted);
+}
+
 .ctrlBtnDangerIcon {
   color: #e02828;
 }
@@ -164,6 +208,23 @@
 
 .leaveBtn:hover {
   background-color: #c41e1e;
+}
+
+.leaveBtnCancel {
+  min-width: 86px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-on-dark);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color var(--transition-fast);
+}
+
+.leaveBtnCancel:hover {
+  background-color: rgba(255, 255, 255, 0.1);
 }
 
 .popover {
@@ -251,6 +312,46 @@
   background-color: rgba(255, 255, 255, 0.18);
 }
 
+.leavePopover {
+  width: 248px;
+  padding: 10px;
+  background-color: rgba(9, 10, 10, 0.8);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  gap: 8px;
+}
+
+.leavePopoverDanger {
+  width: 100%;
+  height: 36px;
+  border-radius: 8px;
+  background-color: #de2828;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color var(--transition-fast);
+}
+
+.leavePopoverDanger:hover {
+  background-color: #c41e1e;
+}
+
+.leavePopoverSecondary {
+  width: 100%;
+  height: 36px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.09);
+  color: var(--text-on-dark);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color var(--transition-fast);
+}
+
+.leavePopoverSecondary:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
 @media (max-width: 720px) {
   .bar {
     padding: 0 6px;
@@ -270,8 +371,13 @@
     min-width: 60px;
     padding: 0 6px;
   }
-  .leaveBtn {
+  .leaveBtn,
+  .leaveBtnCancel {
     min-width: 68px;
     padding: 0 12px;
+  }
+  .moreBtn {
+    min-width: 52px;
+    padding: 0 6px;
   }
 }

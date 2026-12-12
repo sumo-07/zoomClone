@@ -43,11 +43,13 @@ export function MeetingTopBar({
   onPopoverOpenChange,
 }: MeetingTopBarProps) {
   const [infoOpen, setInfoOpen] = useState(false);
+  const [shieldOpen, setShieldOpen] = useState(false);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const leftRef = useRef<HTMLDivElement | null>(null);
+  const shieldWrapRef = useRef<HTMLDivElement | null>(null);
   const viewWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -64,15 +66,18 @@ export function MeetingTopBar({
   }, []);
 
   useEffect(() => {
-    onPopoverOpenChange?.(infoOpen || viewMenuOpen);
-  }, [infoOpen, viewMenuOpen, onPopoverOpenChange]);
+    onPopoverOpenChange?.(infoOpen || shieldOpen || viewMenuOpen);
+  }, [infoOpen, shieldOpen, viewMenuOpen, onPopoverOpenChange]);
 
   useEffect(() => {
-    if (!infoOpen && !viewMenuOpen) return;
+    if (!infoOpen && !shieldOpen && !viewMenuOpen) return;
     const handlePointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (infoOpen && leftRef.current && !leftRef.current.contains(target)) {
         setInfoOpen(false);
+      }
+      if (shieldOpen && shieldWrapRef.current && !shieldWrapRef.current.contains(target)) {
+        setShieldOpen(false);
       }
       if (viewMenuOpen && viewWrapRef.current && !viewWrapRef.current.contains(target)) {
         setViewMenuOpen(false);
@@ -81,6 +86,7 @@ export function MeetingTopBar({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setInfoOpen(false);
+        setShieldOpen(false);
         setViewMenuOpen(false);
       }
     };
@@ -90,7 +96,7 @@ export function MeetingTopBar({
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [infoOpen, viewMenuOpen]);
+  }, [infoOpen, shieldOpen, viewMenuOpen]);
 
   const handleCopy = async () => {
     const ok = await copyInviteLink(meetingCode);
@@ -181,13 +187,39 @@ export function MeetingTopBar({
           {mins}:{secs}
         </span>
 
-        <span
-          className={styles.shieldBadge}
-          title="End-to-end WebRTC encrypted"
-          aria-label="Encrypted meeting"
-        >
-          <ShieldIcon size={15} />
-        </span>
+        <div className={styles.shieldWrap} ref={shieldWrapRef}>
+          <button
+            type="button"
+            className={`${styles.shieldBtn} ${shieldOpen ? styles.shieldBtnActive : ""}`}
+            onClick={() => {
+              setShieldOpen((prev) => !prev);
+              setViewMenuOpen(false);
+            }}
+            aria-expanded={shieldOpen}
+            aria-label="Meeting encryption"
+            title="Meeting encryption"
+          >
+            <ShieldIcon size={15} />
+          </button>
+
+          {shieldOpen && (
+            <div
+              className={styles.shieldPopover}
+              role="dialog"
+              aria-label="Meeting Encryption"
+            >
+              <div className={styles.shieldPopoverHeader}>
+                <span className={styles.shieldPopoverIcon}>
+                  <ShieldIcon size={16} />
+                </span>
+                <span className={styles.shieldPopoverTitle}>Meeting Encryption</span>
+              </div>
+              <p className={styles.shieldPopoverDesc}>
+                Connected via encrypted LiveKit / WebRTC
+              </p>
+            </div>
+          )}
+        </div>
 
         <div className={styles.viewWrap} ref={viewWrapRef}>
           <button

@@ -24,6 +24,7 @@ export interface UseMediaStreamReturn {
   startScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => Promise<boolean>;
   stopScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => void;
   stopAllTracks: () => void;
+  retryMedia: () => Promise<void>;
 }
 
 export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStreamReturn {
@@ -57,6 +58,79 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     setIsScreenSharing(false);
   }, []);
 
+  const requestMedia = useCallback(async (isCancelled?: () => boolean) => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      if (!isCancelled?.()) {
+        setPermissionError("Camera and microphone are not supported in this browser.");
+        setIsLoading(false);
+      }
+      return;
+    }
+
+    setIsLoading(true);
+    setPermissionError(null);
+
+    try {
+      let media: MediaStream;
+      try {
+        media = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        });
+      } catch {
+        // Fallback to audio-only if camera is unavailable or denied
+        media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+
+      if (isCancelled?.()) {
+        media.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+
+      const audioTracks = media.getAudioTracks();
+      const videoTracks = media.getVideoTracks();
+
+      audioTracks.forEach((t) => {
+        t.enabled = !isMutedRef.current;
+      });
+      videoTracks.forEach((t) => {
+        t.enabled = !isCameraOffRef.current;
+      });
+
+      cameraStreamRef.current = media;
+      setHasAudioTrack(audioTracks.length > 0);
+      setHasVideoTrack(videoTracks.length > 0);
+      if (videoTracks.length === 0) {
+        isCameraOffRef.current = true;
+        setIsCameraOff(true);
+      }
+      setStream(media);
+    } catch (err) {
+      if (!isCancelled?.()) {
+        const name = err instanceof DOMException ? err.name : "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          setPermissionError("Camera/microphone permission denied. You can still join without media.");
+        } else {
+          setPermissionError("Could not access camera or microphone.");
+        }
+        isMutedRef.current = true;
+        isCameraOffRef.current = true;
+        setIsMuted(true);
+        setIsCameraOff(true);
+      }
+    } finally {
+      if (!isCancelled?.()) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  const retryMedia = useCallback(async () => {
+    await requestMedia();
+  }, [requestMedia]);
+
   useEffect(() => {
     if (!autoStart) {
       setIsLoading(false);
@@ -64,75 +138,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     }
 
     let cancelled = false;
-
-    async function initMedia() {
-      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-        if (!cancelled) {
-          setPermissionError("Camera and microphone are not supported in this browser.");
-          setIsLoading(false);
-        }
-        return;
-      }
-
-      setIsLoading(true);
-      setPermissionError(null);
-
-      try {
-        let media: MediaStream;
-        try {
-          media = await navigator.mediaDevices.getUserMedia({
-            audio: true,
-            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
-          });
-        } catch {
-          // Fallback to audio-only if camera is unavailable or denied
-          media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        }
-
-        if (cancelled) {
-          media.getTracks().forEach((t) => t.stop());
-          return;
-        }
-
-        const audioTracks = media.getAudioTracks();
-        const videoTracks = media.getVideoTracks();
-
-        audioTracks.forEach((t) => {
-          t.enabled = !isMutedRef.current;
-        });
-        videoTracks.forEach((t) => {
-          t.enabled = !isCameraOffRef.current;
-        });
-
-        cameraStreamRef.current = media;
-        setHasAudioTrack(audioTracks.length > 0);
-        setHasVideoTrack(videoTracks.length > 0);
-        if (videoTracks.length === 0) {
-          isCameraOffRef.current = true;
-          setIsCameraOff(true);
-        }
-        setStream(media);
-      } catch (err) {
-        if (!cancelled) {
-          const name = err instanceof DOMException ? err.name : "";
-          if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-            setPermissionError("Camera/microphone permission denied. You can still join without media.");
-          } else {
-            setPermissionError("Could not access camera or microphone.");
-          }
-          isMutedRef.current = true;
-          isCameraOffRef.current = true;
-          setIsMuted(true);
-          setIsCameraOff(true);
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    initMedia();
+    void requestMedia(() => cancelled);
 
     return () => {
       cancelled = true;
@@ -141,7 +147,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       cameraStreamRef.current = null;
       screenStreamRef.current = null;
     };
-  }, [autoStart]);
+  }, [autoStart, requestMedia]);
 
   const setMutedState = useCallback((muted: boolean) => {
     isMutedRef.current = muted;
@@ -251,5 +257,6 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     startScreenShare,
     stopScreenShare,
     stopAllTracks,
+    retryMedia,
   };
 }
