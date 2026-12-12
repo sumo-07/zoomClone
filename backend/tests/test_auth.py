@@ -4,6 +4,7 @@ import time
 
 import jwt
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app.core import database
 from app.core.config import settings
@@ -145,6 +146,26 @@ def test_default_identity_uses_seven_day_jwt(client):
     token = client.cookies.get("zoom_session")
     claims = jwt.decode(token, settings.AUTH_SECRET, algorithms=["HS256"])
     assert claims["kind"] == "default"
+
+
+def test_current_account_requires_a_session_cookie(client):
+    assert client.get("/api/auth/me").status_code == 401
+    client.post("/api/auth/default")
+    current = client.get("/api/auth/me")
+    assert current.status_code == 200
+    assert current.json()["is_default"] is True
+
+
+def test_database_enforces_case_insensitive_email_uniqueness(client):
+    assert signup(client).status_code == 201
+    db = database.SessionLocal()
+    try:
+        db.add(User(name="Case Variant", email="PERSON@EXAMPLE.COM", password_hash="hash"))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+    finally:
+        db.close()
 
 
 def test_deleted_account_token_does_not_fall_back_to_default(client):

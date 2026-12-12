@@ -24,6 +24,10 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
         user_cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()]
         if user_cols and "password_hash" not in user_cols:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN password_hash VARCHAR(256)")
+        if user_cols:
+            conn.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower ON users(lower(email))"
+            )
         cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(meetings)").fetchall()]
         migrations = {
             "host_secret": "VARCHAR(64)",

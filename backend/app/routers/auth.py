@@ -2,9 +2,10 @@ import re
 import unicodedata
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
@@ -129,7 +130,11 @@ def signup(payload: AccountCreate, response: Response, db: Session = Depends(get
         raise HTTPException(status_code=409, detail="An account with this email already exists")
     user = User(name=payload.name, email=email, password_hash=hash_password(payload.password))
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists") from None
     db.refresh(user)
     set_session_cookie(response, user.id, "account")
     return AccountOut.model_validate(user)
@@ -150,7 +155,12 @@ def login(payload: Credentials, request: Request, response: Response, db: Sessio
 
 
 @router.get("/me", response_model=AccountOut)
-def current_account(identity: tuple[User, str] = Depends(get_current_identity)) -> AccountOut:
+def current_account(
+    identity: tuple[User, str] = Depends(get_current_identity),
+    zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
+) -> AccountOut:
+    if not zoom_session:
+        raise HTTPException(status_code=401, detail="Authentication required")
     user, kind = identity
     return AccountOut.model_validate(user).model_copy(update={"is_default": kind == "default"})
 

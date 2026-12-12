@@ -117,13 +117,10 @@ export default function DashboardPage() {
     let active = true;
     void getCurrentAccount().then((account) => {
       if (!active) return;
-      const enter = !account.is_default || localStorage.getItem("zoom_default_mode") === "1";
       setProfileName(account.name);
-      setShowEntry(!enter);
-      if (enter) {
-        void fetchMeetings();
-        void getProfile().then((profile) => setProfileName(profile.name));
-      }
+      setShowEntry(false);
+      void fetchMeetings();
+      void getProfile().then((profile) => setProfileName(profile.name));
     }).catch(() => {
       if (active) setShowEntry(true);
     }).finally(() => { if (active) setEntryLoading(false); });
@@ -137,7 +134,6 @@ export default function DashboardPage() {
         sessionStorage.removeItem(key);
       }
     }
-    localStorage.removeItem("zoom_default_mode");
     setProfileName(account.name);
     setMeetings([]);
     setSelectedMeeting(null);
@@ -151,7 +147,6 @@ export default function DashboardPage() {
   };
   const handleDefault = async () => {
     const account = await continueAsDefault();
-    localStorage.setItem("zoom_default_mode", "1");
     enterAccount(account);
   };
   const handleSignIn = async (email: string, password: string) => enterAccount(await signIn(email, password));
@@ -164,7 +159,6 @@ export default function DashboardPage() {
         sessionStorage.removeItem(key);
       }
     }
-    localStorage.removeItem("zoom_default_mode");
     setMeetings([]);
     setSelectedMeeting(null);
     setEditingMeeting(null);
