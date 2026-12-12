@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CloseIcon,
   ChevronDownIcon,
@@ -77,6 +78,10 @@ export function ParticipantsSidebar({
   const [isJoinedExpanded, setIsJoinedExpanded] = useState(true);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isPoppedOut, setIsPoppedOut] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const dragStart = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
+  const offset = useRef({ x: 0, y: 0 });
+  const animation = useRef<Animation | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [reportTarget, setReportTarget] = useState<Participant | null>(null);
   const [reportReason, setReportReason] = useState<"disruptive" | "inappropriate" | "spam" | "other">("disruptive");
@@ -91,12 +96,51 @@ export function ParticipantsSidebar({
     }
   };
 
-  return (
-    <aside className={`${styles.sidebar} ${isPoppedOut ? styles.sidebarPoppedOut : ""}`} aria-label="Participants">
-      <div className={styles.header}>
+  const handleDragStart = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!isPoppedOut || (event.target as HTMLElement).closest("button")) return;
+    dragStart.current = { x: event.clientX, y: event.clientY, dx: offset.current.x, dy: offset.current.y };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handleDragMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = dragStart.current;
+    const panel = panelRef.current;
+    if (!start || !panel) return;
+    const rect = panel.getBoundingClientRect();
+    const left = rect.left - offset.current.x;
+    const top = rect.top - offset.current.y;
+    const x = Math.max(-left - rect.width / 2, Math.min(innerWidth - left - rect.width / 2, start.dx + event.clientX - start.x));
+    const y = Math.max(-top - rect.height / 2, Math.min(innerHeight - top - rect.height / 2, start.dy + event.clientY - start.y));
+    offset.current = { x, y };
+    if (!animation.current) {
+      animation.current = panel.animate([{ transform: "translate(0, 0)" }], { duration: 0, fill: "forwards" });
+    }
+    (animation.current.effect as KeyframeEffect | null)?.setKeyframes([{ transform: `translate(${x}px, ${y}px)` }]);
+  };
+
+  const handleDragEnd = () => {
+    dragStart.current = null;
+  };
+
+  const panel = (
+    <aside ref={panelRef} className={`${styles.sidebar} ${isPoppedOut ? styles.sidebarPoppedOut : ""}`} aria-label="Participants">
+      <div
+        className={`${styles.header} ${isPoppedOut ? styles.draggableHeader : ""}`}
+        onPointerDown={handleDragStart}
+        onPointerMove={handleDragMove}
+        onPointerUp={handleDragEnd}
+        onPointerCancel={handleDragEnd}
+      >
         <h2 className={styles.title}>Participants ({participants.length + waitingParticipants.length})</h2>
         <div className={styles.headerActions}>
-          <button type="button" className={styles.closeBtn} onClick={() => setIsPoppedOut((poppedOut) => !poppedOut)} aria-label={isPoppedOut ? "Dock participants" : "Pop out participants"} title={isPoppedOut ? "Dock" : "Pop Out"}>
+          <button type="button" className={styles.closeBtn} onClick={() => {
+            if (isPoppedOut) {
+              animation.current?.cancel();
+              animation.current = null;
+              offset.current = { x: 0, y: 0 };
+            }
+            setIsPoppedOut((poppedOut) => !poppedOut);
+          }} aria-label={isPoppedOut ? "Dock participants" : "Pop out participants"} title={isPoppedOut ? "Dock" : "Pop Out"}>
             <PopOutIcon size={17} />
           </button>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close participants">
@@ -345,4 +389,7 @@ export function ParticipantsSidebar({
       </div>
     </aside>
   );
+  return isPoppedOut && typeof document !== "undefined"
+    ? createPortal(panel, document.body)
+    : panel;
 }

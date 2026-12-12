@@ -14,8 +14,9 @@
   position: fixed;
   top: 80px;
   right: 16px;
-  bottom: 16px;
   z-index: 60;
+  height: min(720px, calc(100vh - 32px));
+  max-height: calc(100dvh - 32px);
   padding-top: 0;
   padding-bottom: 0;
   border: 1px solid #313235;
@@ -31,6 +32,12 @@
   padding: 0 20px;
   border-bottom: 1px solid #313235;
   flex-shrink: 0;
+}
+
+.draggableHeader {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
 }
 
 .headerActions {
@@ -365,9 +372,10 @@ button.statusIcon:hover {
   }
 
   .sidebarPoppedOut {
-    top: 58px;
-    right: 8px;
-    bottom: 76px;
-    width: calc(100% - 16px);
+    top: 16px;
+    right: 16px;
+    bottom: auto;
+    width: min(398px, calc(100vw - 16px));
+    height: min(720px, calc(100dvh - 32px));
   }
 }
