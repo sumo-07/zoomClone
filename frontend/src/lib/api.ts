@@ -24,6 +24,8 @@ interface RawMeeting {
   series_id?: string | null;
   invitees?: string | null;
   passcode?: string | null;
+  restart_expires_at?: string | null;
+  can_restart?: boolean;
   waiting_room?: boolean;
   host_video?: boolean;
   participant_video?: boolean;
@@ -77,6 +79,8 @@ function normalizeMeeting(raw: RawMeeting): Meeting {
     series_id: raw.series_id ?? null,
     invitees: raw.invitees ?? null,
     passcode: raw.passcode ?? null,
+    restart_expires_at: raw.restart_expires_at ?? null,
+    can_restart: raw.can_restart,
     waiting_room: raw.waiting_room,
     host_video: raw.host_video,
     participant_video: raw.participant_video,
@@ -198,6 +202,17 @@ export async function getMeeting(code: string): Promise<Meeting> {
   return normalizeMeeting(raw);
 }
 
+export async function getMeetingPasscode(code: string): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const hostToken = window.sessionStorage.getItem(`zoom_host_token_${code}`);
+  if (!hostToken) return null;
+  const data = await request<{ passcode: string | null }>(
+    `/api/meetings/${encodeURIComponent(code)}/passcode`,
+    { headers: { "X-Host-Token": hostToken } }
+  );
+  return data.passcode;
+}
+
 export function deleteMeeting(code: string, hostToken: string): Promise<void> {
   return request<void>(`/api/meetings/${encodeURIComponent(code)}`, {
     method: "DELETE",
@@ -225,6 +240,7 @@ export async function joinMeeting(
       ...(payload.host_token ? { host_token: payload.host_token } : {}),
       ...(payload.passcode ? { passcode: payload.passcode } : {}),
       ...(payload.participant_id ? { participant_id: payload.participant_id } : {}),
+      ...(payload.occurrence_at ? { occurrence_at: payload.occurrence_at } : {}),
       is_muted: payload.is_muted ?? false,
       is_video_on: !(payload.is_camera_off ?? false),
     }),

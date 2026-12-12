@@ -20,6 +20,7 @@ export default function MeetingPage() {
   const meetingCode = decodeURIComponent(rawCode).replace(/\s+/g, "");
   const initialName = searchParams.get("name") || "Alex Morgan";
   const initialPasscode = searchParams.get("pwd") || "";
+  const occurrenceAt = searchParams.get("occurrence");
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [loadingMeeting, setLoadingMeeting] = useState(true);
@@ -114,6 +115,7 @@ export default function MeetingPage() {
         name: displayName,
         is_host: isHost,
         host_token: hostToken ?? undefined,
+        occurrence_at: occurrenceAt ?? undefined,
         passcode,
         is_muted: isMuted,
         is_camera_off: isCameraOff,
@@ -218,7 +220,7 @@ export default function MeetingPage() {
     );
   }
 
-  if (meeting?.status === "ended" && !joinedState) {
+  if (meeting?.status === "ended" && !joinedState && !isHostSession) {
     return (
       <div className={styles.statusScreen}>
         <div className={styles.statusCard}>

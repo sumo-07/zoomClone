@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -39,6 +39,7 @@ class Meeting(Base):
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     host = relationship("User", back_populates="hosted_meetings")
     participants = relationship("Participant", back_populates="meeting", cascade="all, delete-orphan")
@@ -46,3 +47,25 @@ class Meeting(Base):
     @property
     def requires_passcode(self) -> bool:
         return bool(self.passcode)
+
+    @property
+    def restart_expires_at(self) -> datetime | None:
+        if self.is_instant:
+            return None
+        base = self.last_started_at or self.scheduled_at or self.created_at
+        if base is None:
+            return None
+        if base.tzinfo is None:
+            base = base.replace(tzinfo=timezone.utc)
+        lifetime = 365 if self.recurrence != "never" else 30
+        return base + timedelta(days=lifetime)
+
+    @property
+    def can_restart(self) -> bool:
+        expiry = self.restart_expires_at
+        return bool(
+            self.status in {"scheduled", "ended"}
+            and not self.is_instant
+            and expiry is not None
+            and datetime.now(timezone.utc) <= expiry
+        )

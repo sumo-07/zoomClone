@@ -1,4 +1,5 @@
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -83,6 +84,16 @@ def test_create_instant_and_scheduled_meetings(client: TestClient):
     assert sched_data["is_instant"] is False
     assert len(sched_data["meeting_code"]) == 10
     assert sched_data["meeting_code"].isdigit()
+    assert len(sched_data["passcode"]) == 6
+    assert sched_data["passcode"].isdigit()
+
+    code = sched_data["meeting_code"]
+    token = sched_data["host_token"]
+    assert client.get(f"/api/meetings/{code}/passcode").status_code == 403
+    assert client.get(
+        f"/api/meetings/{code}/passcode", headers={"X-Host-Token": token}
+    ).json() == {"passcode": sched_data["passcode"]}
+    assert "passcode" not in client.get(f"/api/meetings/{code}").json()["meeting"]
 
 
 def test_waiting_room_admit_and_deny_flow(client: TestClient):
@@ -145,6 +156,122 @@ def test_waiting_room_admit_and_deny_flow(client: TestClient):
         f"/api/meetings/{code}/waiting-room/status",
         headers={"X-Participant-Id": second_guest["participant_id"]},
     ).json()["status"] == "denied"
+
+
+def test_host_can_restart_ended_scheduled_meeting_with_same_id(client: TestClient):
+    created = client.post(
+        "/api/meetings",
+        json={
+            "title": "Restartable",
+            "scheduled_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+        },
+    ).json()
+    code = created["meeting_code"]
+    host_token = created["host_token"]
+    first_host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host", "host_token": host_token},
+    ).json()
+    first_host_id = first_host["participant_id"]
+
+    ended = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": first_host_id},
+        json={"action": "end"},
+    )
+    assert ended.status_code == 200
+    guest = client.post(f"/api/meetings/{code}/join", json={"display_name": "Guest"})
+    assert guest.status_code == 410
+
+    restarted = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host", "host_token": host_token},
+    )
+    assert restarted.status_code == 200
+    assert restarted.json()["meeting"]["status"] == "live"
+    assert restarted.json()["meeting"]["ended_at"] is None
+    assert restarted.json()["meeting"]["meeting_code"] == code
+    assert restarted.json()["participant_id"] != first_host_id
+    assert restarted.json()["meeting"]["last_started_at"] is not None
+    dashboard = client.get("/api/meetings").json()
+    assert any(meeting["meeting_code"] == code for meeting in dashboard["upcoming"])
+    assert all(meeting["meeting_code"] != code for meeting in dashboard["recent"])
+
+
+def test_instant_meeting_cannot_be_restarted_after_ending(client: TestClient):
+    created = client.post("/api/meetings", json={"title": "Instant", "is_instant": True}).json()
+    code = created["meeting_code"]
+    token = created["host_token"]
+    host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host", "host_token": token},
+    ).json()
+    ended = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host["participant_id"]},
+        json={"action": "end"},
+    )
+    assert ended.status_code == 200
+    restarted = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host", "host_token": token},
+    )
+    assert restarted.status_code == 410
+
+
+def test_scheduled_and_recurring_meeting_ids_expire_after_their_windows(client: TestClient):
+    now = datetime.now(timezone.utc)
+    expired_scheduled = client.post(
+        "/api/meetings",
+        json={
+            "title": "Expired one-time",
+            "scheduled_at": (now - timedelta(days=31)).isoformat(),
+        },
+    ).json()
+    scheduled_attempt = client.post(
+        f"/api/meetings/{expired_scheduled['meeting_code']}/join",
+        json={"display_name": "Host", "host_token": expired_scheduled["host_token"]},
+    )
+    assert scheduled_attempt.status_code == 410
+
+    expired_recurring = client.post(
+        "/api/meetings",
+        json={
+            "title": "Expired series",
+            "scheduled_at": (now - timedelta(days=366)).isoformat(),
+            "recurrence": "weekly",
+            "recurrence_count": 1,
+        },
+    ).json()
+    recurring_attempt = client.post(
+        f"/api/meetings/{expired_recurring['meeting_code']}/join",
+        json={"display_name": "Host", "host_token": expired_recurring["host_token"]},
+    )
+    assert recurring_attempt.status_code == 410
+
+
+def test_recurring_meeting_uses_one_id_and_lists_each_occurrence(client: TestClient):
+    first_start = datetime.now(timezone.utc) + timedelta(days=2)
+    created = client.post(
+        "/api/meetings",
+        json={
+            "title": "Weekly planning",
+            "scheduled_at": first_start.isoformat(),
+            "timezone_name": "UTC",
+            "recurrence": "weekly",
+            "recurrence_count": 4,
+        },
+    )
+    assert created.status_code == 201
+    series = created.json()
+    dashboard = client.get("/api/meetings").json()
+    occurrences = [
+        meeting for meeting in dashboard["upcoming"]
+        if meeting["meeting_code"] == series["meeting_code"]
+    ]
+    assert len(occurrences) == 4
+    assert len({meeting["id"] for meeting in occurrences}) == 4
+    assert {meeting["meeting_code"] for meeting in occurrences} == {series["meeting_code"]}
 
 
 def test_join_validation_and_host_starts_scheduled_meeting(client: TestClient):

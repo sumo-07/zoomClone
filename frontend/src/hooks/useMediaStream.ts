@@ -134,13 +134,12 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
   }, [requestMedia]);
 
   useEffect(() => {
-    if (!autoStart) {
-      setIsLoading(false);
-      return;
-    }
-
     let cancelled = false;
-    void requestMedia(() => cancelled);
+    if (autoStart) {
+      void requestMedia(() => cancelled);
+    } else {
+      setIsLoading(false);
+    }
 
     return () => {
       cancelled = true;

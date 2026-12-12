@@ -27,6 +27,7 @@ import {
   SparklesIcon,
 } from "@/components/Icons";
 import { createMeeting, deleteMeeting as deleteMeetingApi, listMeetings } from "@/lib/api";
+import { storeMeetingPasscode } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./page.module.css";
 
@@ -83,22 +84,23 @@ export default function DashboardPage() {
     fetchMeetings();
   }, [fetchMeetings]);
 
-  const navigateToMeeting = (code: string, name?: string) => {
+  const navigateToMeeting = (code: string, name?: string, occurrenceAt?: string | null) => {
     if (!code || code === "undefined") {
       setError("Invalid meeting code.");
       return;
     }
     const params = new URLSearchParams();
     if (name) params.set("name", name);
+    if (occurrenceAt) params.set("occurrence", occurrenceAt);
     const query = params.toString() ? `?${params.toString()}` : "";
     router.push(`/meeting/${encodeURIComponent(code)}${query}`);
   };
 
-  const startMeetingAsHost = (code: string) => {
+  const startMeetingAsHost = (code: string, occurrenceAt?: string | null) => {
     if (typeof window !== "undefined" && code) {
       sessionStorage.setItem(`zoom_host_intent_${code}`, "1");
     }
-    navigateToMeeting(code, "Alex Morgan");
+    navigateToMeeting(code, "Alex Morgan", occurrenceAt);
   };
 
   const handleNewMeeting = async (usePmi?: boolean) => {
@@ -147,6 +149,11 @@ export default function DashboardPage() {
 
   const recentMeetings = useMemo(
     () => filteredMeetings.filter((m) => m.status === "ended"),
+    [filteredMeetings]
+  );
+
+  const calendarMeetings = useMemo(
+    () => filteredMeetings.filter((meeting) => meeting.status !== "ended"),
     [filteredMeetings]
   );
 
@@ -284,7 +291,7 @@ export default function DashboardPage() {
 
             {activeSection === "calendar" && (
               <CalendarView
-                meetings={filteredMeetings}
+                meetings={calendarMeetings}
                 isLoading={isLoading}
                 onRefresh={fetchMeetings}
                 onSelectMeeting={setSelectedMeeting}
@@ -345,6 +352,7 @@ export default function DashboardPage() {
             if (typeof window !== "undefined" && meeting.host_token) {
               sessionStorage.setItem(`zoom_host_token_${meeting.code}`, meeting.host_token);
             }
+            storeMeetingPasscode(meeting.code, meeting.passcode);
             setMeetings((prev) => [meeting, ...prev]);
             void fetchMeetings();
             setScheduledConfirmation(meeting);
@@ -363,9 +371,9 @@ export default function DashboardPage() {
         <MeetingDetailsModal
           meeting={selectedMeeting}
           onClose={() => setSelectedMeeting(null)}
-          onStart={(code) => {
+          onStart={(code, occurrenceAt) => {
             setSelectedMeeting(null);
-            startMeetingAsHost(code);
+            startMeetingAsHost(code, occurrenceAt);
           }}
           onDelete={removeMeeting}
         />

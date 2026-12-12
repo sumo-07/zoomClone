@@ -44,8 +44,18 @@ export function buildInviteLink(code: string, passcode?: string | null): string 
   return `${window.location.origin}/meeting/${cleanCode}${suffix}`;
 }
 
+export function getStoredMeetingPasscode(code: string): string | null {
+  if (typeof window === "undefined") return null;
+  return window.sessionStorage.getItem(`zoom_meeting_passcode_${code}`);
+}
+
+export function storeMeetingPasscode(code: string, passcode?: string | null): void {
+  if (typeof window === "undefined" || !passcode) return;
+  window.sessionStorage.setItem(`zoom_meeting_passcode_${code}`, passcode);
+}
+
 export async function copyInviteLink(code: string, passcode?: string | null): Promise<boolean> {
-  const link = buildInviteLink(code, passcode);
+  const link = buildInviteLink(code, passcode ?? getStoredMeetingPasscode(code));
   try {
     await navigator.clipboard.writeText(link);
     return true;
