@@ -24,6 +24,7 @@ export default function MeetingPage() {
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [loadingMeeting, setLoadingMeeting] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isHostSession, setIsHostSession] = useState(false);
 
   const [isJoining, setIsJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
@@ -60,6 +61,11 @@ export default function MeetingPage() {
     async function load() {
       setLoadingMeeting(true);
       setLoadError(null);
+      const hasHostSession = typeof window !== "undefined" && Boolean(
+        sessionStorage.getItem(`zoom_host_token_${meetingCode}`) ||
+        sessionStorage.getItem(`zoom_host_intent_${meetingCode}`) === "1"
+      );
+      setIsHostSession(hasHostSession);
       try {
         const data = await getMeeting(meetingCode);
         if (!cancelled) {
@@ -270,7 +276,7 @@ export default function MeetingPage() {
       permissionError={media.permissionError}
       isJoining={isJoining}
       joinError={joinError}
-      requiresPasscode={Boolean(meeting?.requires_passcode)}
+      requiresPasscode={Boolean(meeting?.requires_passcode && !isHostSession)}
       initialPasscode={initialPasscode}
       onToggleMic={() => {
         if (!media.hasAudioTrack) void requestAndEnableMedia();
