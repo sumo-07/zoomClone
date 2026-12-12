@@ -220,3 +220,28 @@
   font-weight: 600;
   color: var(--text-primary);
 }
+
+.profileNameEditor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(360px, 68%);
+}
+
+.profileNameEditor input {
+  min-width: 0;
+}
+
+.settingsError,
+.settingsSuccess {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.settingsError {
+  color: var(--danger, #c42b36);
+}
+
+.settingsSuccess {
+  color: var(--success, #18864b);
+}

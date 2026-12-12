@@ -10,6 +10,7 @@ import styles from "./DashboardModals.module.css";
 interface JoinModalProps {
   onClose: () => void;
   onJoin: (code: string, name: string) => void;
+  defaultName?: string;
 }
 
 function formatLocalDateTime(date: Date): string {
@@ -17,9 +18,13 @@ function formatLocalDateTime(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function JoinMeetingModal({ onClose, onJoin }: JoinModalProps) {
+export function JoinMeetingModal({
+  onClose,
+  onJoin,
+  defaultName = "Alex Morgan",
+}: JoinModalProps) {
   const [input, setInput] = useState("");
-  const [name, setName] = useState("Alex Morgan");
+  const [name, setName] = useState(defaultName);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -386,8 +391,41 @@ export function ScheduleConfirmationModal({
   );
 }
 
-export function SettingsModal({ onClose }: { onClose: () => void }) {
+export function SettingsModal({
+  onClose,
+  profileName,
+  onSaveProfileName,
+}: {
+  onClose: () => void;
+  profileName: string;
+  onSaveProfileName: (name: string) => Promise<void>;
+}) {
   const [section, setSection] = useState<"general" | "audio" | "video">("general");
+  const [name, setName] = useState(profileName);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => setName(profileName), [profileName]);
+
+  const handleSaveName = async () => {
+    const cleanName = name.trim();
+    if (!cleanName) {
+      setSaveError("Enter a name before saving.");
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    setSaved(false);
+    try {
+      await onSaveProfileName(cleanName);
+      setSaved(true);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Unable to save your name.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
@@ -417,8 +455,37 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             <>
               <div className={styles.settingsItem}>
                 <span>Signed in as</span>
-                <span className={styles.settingsValue}>Alex Morgan (AM)</span>
+                <div className={styles.profileNameEditor}>
+                  <input
+                    aria-label="Default user name"
+                    className="formInput"
+                    maxLength={120}
+                    value={name}
+                    onChange={(event) => {
+                      setName(event.target.value);
+                      setSaved(false);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btnSecondary"
+                    disabled={saving}
+                    onClick={() => void handleSaveName()}
+                  >
+                    {saving ? "Saving…" : "Save"}
+                  </button>
+                </div>
               </div>
+              {saveError && (
+                <p className={styles.settingsError} role="alert">
+                  {saveError}
+                </p>
+              )}
+              {saved && (
+                <p className={styles.settingsSuccess} role="status">
+                  Name saved for all sessions.
+                </p>
+              )}
               <div className={styles.settingsItem}>
                 <span>Pre-Join Preview</span>
                 <span className={styles.settingsValue}>Always Enabled</span>

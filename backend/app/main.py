@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import app.models  # noqa: F401 - ensure SQLAlchemy models are registered before create_all
 from app.core import database
 from app.core.config import settings
-from app.routers import health, meetings, ws
+from app.routers import health, meetings, profile, ws
 from app.services.seed_service import seed_database
 
 
@@ -36,4 +36,5 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(meetings.router)
+app.include_router(profile.router)
 app.include_router(ws.router)

@@ -18,7 +18,7 @@ import {
   SparklesIcon,
   VideoFilledIcon,
 } from "@/components/Icons";
-import { formatMeetingCode, formatMeetingTime } from "@/lib/meeting";
+import { formatMeetingCode, formatMeetingTime, getInitials } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./Navbar.module.css";
 
@@ -129,6 +129,7 @@ interface NavbarProps {
   onNavigateForward?: () => void;
   onHistoryClick?: () => void;
   onOpenSettings?: () => void;
+  profileName?: string;
 }
 
 export function Navbar({
@@ -140,6 +141,7 @@ export function Navbar({
   onNavigateForward,
   onHistoryClick,
   onOpenSettings,
+  profileName = "Alex Morgan",
 }: NavbarProps) {
   const [showDiscover, setShowDiscover] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState("workplace");
@@ -419,10 +421,10 @@ export function Navbar({
             type="button"
             className={styles.avatarBtn}
             onClick={onOpenSettings}
-            title="Alex Morgan (Available)"
-            aria-label="Alex Morgan profile and settings"
+            title={`${profileName} (Available)`}
+            aria-label={`${profileName} profile and settings`}
           >
-            AM
+            {getInitials(profileName)}
             <span className={styles.statusDot} aria-hidden="true" />
           </button>
         </div>

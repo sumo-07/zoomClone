@@ -51,6 +51,7 @@ class MeetingOut(BaseModel):
     title: str
     description: str | None = None
     host_id: str
+    host_name: str | None = None
     status: str
     is_instant: bool
     scheduled_at: datetime | None = None

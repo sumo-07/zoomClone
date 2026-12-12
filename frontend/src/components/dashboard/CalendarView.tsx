@@ -20,6 +20,7 @@ import {
 import { MiniCalendar } from "@/components/dashboard/MiniCalendar";
 import {
   addDays,
+  getInitials,
   getMeetingDate,
   isSameDay,
   toDateKey,
@@ -31,6 +32,7 @@ type CalendarViewMode = "day" | "work" | "week";
 
 interface CalendarViewProps {
   meetings: Meeting[];
+  profileName?: string;
   isLoading?: boolean;
   onRefresh: () => Promise<void> | void;
   onSelectMeeting: (meeting: Meeting) => void;
@@ -117,6 +119,7 @@ function getMinuteOffsetClass(minutes: number): string {
 
 export function CalendarView({
   meetings,
+  profileName = "Alex Morgan",
   isLoading = false,
   onRefresh,
   onSelectMeeting,
@@ -377,9 +380,9 @@ export function CalendarView({
               onChange={(e) => setShowAlexCalendar(e.target.checked)}
             />
             <span className={styles.avatarBadge} aria-hidden="true">
-              AM
+              {getInitials(profileName)}
             </span>
-            <span className={styles.calendarOwnerName}>Alex Morgan</span>
+            <span className={styles.calendarOwnerName}>{profileName}</span>
           </label>
         </div>
       </aside>

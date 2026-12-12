@@ -65,6 +65,29 @@ def test_seeded_meetings(client: TestClient):
         assert m["meeting_code"].isdigit()
 
 
+def test_default_profile_name_updates_for_all_meetings(client: TestClient):
+    profile = client.get("/api/profile")
+    assert profile.status_code == 200
+    assert profile.json()["name"] == "Alex Morgan"
+
+    updated = client.put("/api/profile", json={"name": "Jordan Lee"})
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Jordan Lee"
+
+    meetings = client.get("/api/meetings").json()
+    assert all(meeting["host_name"] == "Jordan Lee" for meeting in meetings["upcoming"])
+    assert all(meeting["host_name"] == "Jordan Lee" for meeting in meetings["recent"])
+
+    created = client.post(
+        "/api/meetings", json={"title": "Profile Host", "is_instant": True}
+    )
+    assert created.status_code == 201
+    assert created.json()["host_name"] == "Jordan Lee"
+
+    blank = client.put("/api/profile", json={"name": "   "})
+    assert blank.status_code == 422
+
+
 def test_create_instant_and_scheduled_meetings(client: TestClient):
     instant = client.post("/api/meetings", json={"title": "Quick Sync", "is_instant": True})
     assert instant.status_code == 201
