@@ -218,6 +218,14 @@ flowchart TD
 
 ## Local Setup & Seeding
 
+### One-Command Setup (`./setup.sh`)
+
+```bash
+./setup.sh
+```
+
+This creates `backend/.venv`, installs backend and frontend dependencies, initializes `backend/.env` and `frontend/.env.local` (without overwriting existing files), and seeds `zoom.db`.
+
 ### 1. Backend (FastAPI + SQLite)
 
 ```bash
