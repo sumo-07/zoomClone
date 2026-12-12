@@ -735,6 +735,7 @@ export function MeetingRoom({
           controlsVisible={effectiveControlsVisible}
           pinnedIds={pinnedIds}
           onTogglePin={handleTogglePin}
+          onOpenParticipants={() => setIsParticipantsOpen(true)}
         />
 
         {isInitialConnecting && (

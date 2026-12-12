@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { Participant } from "@/types/meeting";
+import { getInitials } from "@/lib/meeting";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/Icons";
 import type { VideoViewMode } from "./MeetingTopBar";
 import { VideoTile } from "./VideoTile";
 import styles from "./VideoGrid.module.css";
@@ -16,14 +18,19 @@ interface VideoGridProps {
   controlsVisible: boolean;
   pinnedIds: string[];
   onTogglePin: (participantId: string) => void;
+  onOpenParticipants?: () => void;
 }
+
+const MAX_TILES_PER_PAGE = 12;
+const PAGE_SLICE_WITH_OVERFLOW = 11;
 
 function getGridClass(count: number): string {
   if (count <= 1) return styles.grid1;
   if (count === 2) return styles.grid2;
   if (count <= 4) return styles.grid4;
+  if (count <= 6) return styles.grid6;
   if (count <= 9) return styles.grid9;
-  return styles.gridMany;
+  return styles.grid12;
 }
 
 export function VideoGrid({
@@ -36,8 +43,10 @@ export function VideoGrid({
   controlsVisible,
   pinnedIds,
   onTogglePin,
+  onOpenParticipants,
 }: VideoGridProps) {
   const presentationRef = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState(0);
 
   const visibleParticipants = useMemo(
     () =>
@@ -46,6 +55,21 @@ export function VideoGrid({
         : participants,
     [hideSelfView, participants, localParticipantId]
   );
+
+  const totalPages =
+    visibleParticipants.length <= MAX_TILES_PER_PAGE
+      ? 1
+      : 1 +
+        Math.ceil(
+          (visibleParticipants.length - MAX_TILES_PER_PAGE) / PAGE_SLICE_WITH_OVERFLOW
+        );
+  const safePage = Math.min(page, totalPages - 1);
+
+  useEffect(() => {
+    if (page > totalPages - 1) {
+      setPage(Math.max(0, totalPages - 1));
+    }
+  }, [page, totalPages]);
 
   const primaryParticipant = useMemo(() => {
     if (visibleParticipants.length === 0) return null;
@@ -140,28 +164,119 @@ export function VideoGrid({
     );
   }
 
-  const gridClass = getGridClass(visibleParticipants.length);
+  const isLastPage = safePage === totalPages - 1;
+  const startIdx = safePage * PAGE_SLICE_WITH_OVERFLOW;
+  const sliceCount =
+    visibleParticipants.length <= MAX_TILES_PER_PAGE || isLastPage
+      ? MAX_TILES_PER_PAGE
+      : PAGE_SLICE_WITH_OVERFLOW;
+  const pageParticipants = visibleParticipants.slice(startIdx, startIdx + sliceCount);
+  const remainingParticipants = visibleParticipants.slice(startIdx + sliceCount);
+  const showOverflowTile = remainingParticipants.length > 0;
+  const renderedTileCount = pageParticipants.length + (showOverflowTile ? 1 : 0);
+  const gridClass = getGridClass(renderedTileCount);
+
+  const handleOverflowActivate = () => {
+    if (!isLastPage) {
+      setPage((prev) => Math.min(totalPages - 1, prev + 1));
+    } else if (onOpenParticipants) {
+      onOpenParticipants();
+    }
+  };
 
   return (
-    <div
-      className={`${styles.grid} ${gridClass} ${!controlsVisible ? styles.gridImmersed : ""}`}
-    >
-      {visibleParticipants.map((p, idx) => {
-        const key = p.id || `participant-${idx}`;
-        const isLocal = p.id === localParticipantId;
-        const stream = isLocal ? localStream : remoteStreams[p.id] ?? null;
-        return (
-          <VideoTile
-            key={key}
-            participant={p}
-            stream={stream}
-            isLocal={isLocal}
-            isActiveSpeaker={!p.is_muted}
-            onPin={() => onTogglePin(p.id)}
-            isPinned={pinnedIds.includes(p.id)}
-          />
-        );
-      })}
+    <div className={styles.galleryStage}>
+      <div
+        className={`${styles.grid} ${gridClass} ${!controlsVisible ? styles.gridImmersed : ""}`}
+      >
+        {pageParticipants.map((p, idx) => {
+          const key = p.id || `participant-${startIdx + idx}`;
+          const isLocal = p.id === localParticipantId;
+          const stream = isLocal ? localStream : remoteStreams[p.id] ?? null;
+          return (
+            <VideoTile
+              key={key}
+              participant={p}
+              stream={stream}
+              isLocal={isLocal}
+              isActiveSpeaker={!p.is_muted}
+              onPin={() => onTogglePin(p.id)}
+              isPinned={pinnedIds.includes(p.id)}
+            />
+          );
+        })}
+
+        {showOverflowTile && (
+          <div
+            role="button"
+            tabIndex={0}
+            className={styles.overflowTile}
+            onClick={handleOverflowActivate}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleOverflowActivate();
+              }
+            }}
+            aria-label={`View ${remainingParticipants.length} other participants on next page`}
+          >
+            <div className={styles.overflowAvatars} aria-hidden="true">
+              {remainingParticipants.slice(0, 3).map((p, idx) => (
+                <span key={p.id || `overflow-${idx}`} className={styles.overflowAvatar}>
+                  {getInitials(p.name)}
+                </span>
+              ))}
+            </div>
+            <span className={styles.overflowTitle}>
+              +{remainingParticipants.length} Others
+            </span>
+            <span className={styles.overflowSubtitle}>View next page</span>
+            {onOpenParticipants && (
+              <button
+                type="button"
+                className={styles.overflowParticipantsBtn}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenParticipants();
+                }}
+              >
+                Open Participants
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {totalPages > 1 && (
+        <>
+          <button
+            type="button"
+            className={`${styles.pageNavBtn} ${styles.pageNavPrev}`}
+            onClick={() => setPage((prev) => Math.max(0, prev - 1))}
+            disabled={safePage === 0}
+            aria-label="Previous gallery page"
+          >
+            <ChevronLeftIcon size={18} />
+          </button>
+
+          <button
+            type="button"
+            className={`${styles.pageNavBtn} ${styles.pageNavNext}`}
+            onClick={() => setPage((prev) => Math.min(totalPages - 1, prev + 1))}
+            disabled={safePage >= totalPages - 1}
+            aria-label="Next gallery page"
+          >
+            <ChevronRightIcon size={18} />
+          </button>
+
+          <div
+            className={`${styles.pagePill} ${!controlsVisible ? styles.pagePillImmersed : ""}`}
+            aria-live="polite"
+          >
+            Page {safePage + 1} / {totalPages}
+          </div>
+        </>
+      )}
     </div>
   );
 }
