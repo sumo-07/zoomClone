@@ -206,8 +206,9 @@ export function getMeetingDate(meeting: Meeting): Date | null {
 }
 
 export function isMeetingExpired(meeting: Meeting, nowMs = Date.now()): boolean {
-  if (meeting.is_instant) return false;
   if (meeting.status === "active") return false;
+  if (meeting.is_instant) return meeting.status === "ended";
+  if (meeting.status === "ended" && meeting.can_restart === false) return true;
   if (!meeting.scheduled_at) return false;
   const recurrenceType = (meeting.recurrence_type || meeting.recurrence || "never").toLowerCase();
   if (recurrenceType !== "never" && !meeting.id.includes(":occurrence:")) {
