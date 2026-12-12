@@ -24,9 +24,13 @@ interface PreJoinScreenProps {
   permissionError: string | null;
   isJoining: boolean;
   joinError: string | null;
+  requiresPasscode: boolean;
+  initialPasscode?: string;
   onToggleMic: () => void;
   onToggleCamera: () => void;
-  onJoin: (displayName: string) => void;
+  onRequestMedia: () => Promise<void>;
+  onContinueWithoutMedia: () => void;
+  onJoin: (displayName: string, passcode: string) => void;
 }
 
 export function PreJoinScreen({
@@ -40,11 +44,18 @@ export function PreJoinScreen({
   permissionError,
   isJoining,
   joinError,
+  requiresPasscode,
+  initialPasscode,
   onToggleMic,
   onToggleCamera,
+  onRequestMedia,
+  onContinueWithoutMedia,
   onJoin,
 }: PreJoinScreenProps) {
   const [name, setName] = useState(initialName);
+  const [passcode, setPasscode] = useState(initialPasscode ?? "");
+  const [showPermissionPrompt, setShowPermissionPrompt] = useState(true);
+  const [requestingMedia, setRequestingMedia] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
@@ -56,13 +67,43 @@ export function PreJoinScreen({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onJoin(name.trim() || "Guest");
+    onJoin(name.trim() || "Guest", passcode);
   };
 
   const showVideo = Boolean(stream && hasVideoTrack && !isCameraOff);
 
+  const handleAllowMedia = async () => {
+    setRequestingMedia(true);
+    await onRequestMedia();
+    setRequestingMedia(false);
+    setShowPermissionPrompt(false);
+  };
+
   return (
     <div className={styles.wrapper}>
+      {showPermissionPrompt && (
+        <div className={styles.permissionBackdrop} role="presentation">
+          <section className={styles.permissionDialog} role="dialog" aria-modal="true" aria-labelledby="media-prompt-title">
+            <div className={styles.permissionIllustration} aria-hidden="true">
+              <span className={styles.illustrationVideo}><VideoOnIcon size={32} /></span>
+              <span className={styles.illustrationMic}><MicOnIcon size={23} /></span>
+              <span className={styles.illustrationPeople}>●　●　●<br />●　●　●</span>
+            </div>
+            <h2 id="media-prompt-title" className={styles.permissionTitle}>Do you want people to see you in the meeting?</h2>
+            <p className={styles.permissionDescription}>You can still turn off your microphone and camera anytime in the meeting.</p>
+            <button type="button" className={styles.permissionPrimary} onClick={() => void handleAllowMedia()} disabled={requestingMedia}>
+              <VideoOnIcon size={17} />
+              {requestingMedia ? "Requesting access..." : "Use microphone and camera"}
+            </button>
+            <button type="button" className={styles.permissionSecondary} onClick={() => {
+              onContinueWithoutMedia();
+              setShowPermissionPrompt(false);
+            }}>
+              Continue without microphone and camera
+            </button>
+          </section>
+        </div>
+      )}
       <form className={styles.card} onSubmit={handleSubmit}>
         <div className={styles.header}>
           <div className={styles.headerLeft}>
@@ -139,6 +180,13 @@ export function PreJoinScreen({
               required
             />
           </div>
+
+          {requiresPasscode && (
+            <div className="formGroup">
+              <label htmlFor="prejoin-passcode" className={styles.labelDark}>Meeting passcode</label>
+              <input id="prejoin-passcode" type="password" className="formInputDark" value={passcode} onChange={(e) => setPasscode(e.target.value)} required autoComplete="current-password" />
+            </div>
+          )}
 
           {joinError && <div className="formError">{joinError}</div>}
 

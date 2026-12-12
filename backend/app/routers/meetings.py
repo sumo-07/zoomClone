@@ -1,5 +1,8 @@
 import secrets
-from datetime import datetime, timezone
+import calendar
+import uuid
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
@@ -61,21 +64,64 @@ def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)) -> Mee
     """Create a scheduled or instant meeting with a unique 10-digit code."""
     host = meeting_service.get_or_create_default_host(db)
     host_secret = secrets.token_urlsafe(24)
-    meeting = Meeting(
-        meeting_code=meeting_service.generate_meeting_code(db),
-        title=payload.title.strip(),
-        description=payload.description,
-        host_id=host.id,
-        host_secret=host_secret,
-        status="live" if payload.is_instant else "scheduled",
-        is_instant=payload.is_instant,
-        scheduled_at=payload.scheduled_at,
-        duration_minutes=payload.duration_minutes,
-    )
-    db.add(meeting)
+    try:
+        meeting_timezone = ZoneInfo(payload.timezone_name)
+    except ZoneInfoNotFoundError as exc:
+        raise HTTPException(status_code=400, detail="Unknown meeting time zone") from exc
+
+    series_id = str(uuid.uuid4()) if payload.recurrence != "never" else None
+    count = payload.recurrence_count if series_id else 1
+    first_meeting: Meeting | None = None
+    start = payload.scheduled_at
+    for occurrence in range(count):
+        occurrence_start = start
+        if start and occurrence:
+            local_start = start.astimezone(meeting_timezone)
+            if payload.recurrence == "daily":
+                local_start += timedelta(days=occurrence)
+            elif payload.recurrence == "weekly":
+                local_start += timedelta(weeks=occurrence)
+            else:
+                month_index = local_start.month - 1 + occurrence
+                year = local_start.year + month_index // 12
+                month = month_index % 12 + 1
+                day = min(local_start.day, calendar.monthrange(year, month)[1])
+                local_start = local_start.replace(year=year, month=month, day=day)
+            occurrence_start = local_start.astimezone(timezone.utc)
+
+        meeting = Meeting(
+            meeting_code=meeting_service.generate_meeting_code(db),
+            title=payload.title.strip(),
+            description=payload.description,
+            host_id=host.id,
+            host_secret=host_secret,
+            status="live" if payload.is_instant else "scheduled",
+            is_instant=payload.is_instant,
+            scheduled_at=occurrence_start,
+            duration_minutes=payload.duration_minutes,
+            timezone_name=payload.timezone_name,
+            recurrence=payload.recurrence,
+            recurrence_count=count,
+            series_id=series_id,
+            invitees=payload.invitees,
+            passcode=payload.passcode or (
+                secrets.token_urlsafe(5)[:8] if not payload.is_instant else None
+            ),
+            waiting_room=payload.waiting_room,
+            host_video=payload.host_video,
+            participant_video=payload.participant_video,
+            audio_type=payload.audio_type,
+            join_before_host_minutes=payload.join_before_host_minutes,
+            mute_on_entry=payload.mute_on_entry,
+            record_locally=payload.record_locally,
+        )
+        db.add(meeting)
+        if first_meeting is None:
+            first_meeting = meeting
     db.commit()
-    db.refresh(meeting)
-    return MeetingCreateOut.model_validate(meeting).model_copy(update={"host_token": host_secret})
+    assert first_meeting is not None
+    db.refresh(first_meeting)
+    return MeetingCreateOut.model_validate(first_meeting).model_copy(update={"host_token": host_secret})
 
 
 @router.get("/{code}", response_model=MeetingDetailResponse)
@@ -84,6 +130,28 @@ def get_meeting(code: str, db: Session = Depends(get_db)) -> MeetingDetailRespon
     meeting = _get_meeting_or_404(db, code)
     participants = meeting_service.get_active_participants(db, meeting.id)
     return MeetingDetailResponse(meeting=meeting, participants=participants)
+
+
+@router.delete("/{code}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_meeting(
+    code: str,
+    x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
+    db: Session = Depends(get_db),
+) -> None:
+    """Remove one scheduled or ended meeting after verifying its host token."""
+    meeting = _get_meeting_or_404(db, code)
+    if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
+        x_host_token, meeting.host_secret
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+    if meeting.status == "live":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="End the meeting before removing it.",
+        )
+    meeting_service.cancel_auto_end_timer(code)
+    db.delete(meeting)
+    db.commit()
 
 
 @router.post("/{code}/join", response_model=JoinMeetingResponse)
@@ -100,7 +168,6 @@ def join_meeting(
         raise HTTPException(
             status_code=status.HTTP_410_GONE, detail="Meeting not found or ended"
         )
-
     has_valid_host_token = bool(
         payload.host_token
         and meeting.host_secret
@@ -112,6 +179,17 @@ def join_meeting(
         .first()
     )
     is_host = has_valid_host_token or (payload.is_host and existing_host is None)
+    if meeting.passcode and not is_host and not secrets.compare_digest(
+        payload.passcode or "", meeting.passcode
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Passcode is incorrect")
+    if meeting.status == "scheduled" and not is_host and meeting.scheduled_at:
+        starts_at = meeting.scheduled_at
+        if starts_at.tzinfo is None:
+            starts_at = starts_at.replace(tzinfo=timezone.utc)
+        join_opens_at = starts_at - timedelta(minutes=meeting.join_before_host_minutes)
+        if datetime.now(timezone.utc) < join_opens_at:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The host has not started this meeting yet")
     role = "host" if is_host else "participant"
 
     if meeting.status == "scheduled" and is_host:
@@ -123,8 +201,8 @@ def join_meeting(
         meeting_id=meeting.id,
         display_name=payload.display_name.strip(),
         role=role,
-        is_muted=payload.is_muted,
-        is_video_on=payload.is_video_on,
+        is_muted=payload.is_muted or (meeting.mute_on_entry and not is_host),
+        is_video_on=payload.is_video_on and (meeting.host_video if is_host else meeting.participant_video),
     )
     db.add(participant)
     db.commit()

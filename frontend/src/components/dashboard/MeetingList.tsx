@@ -35,6 +35,7 @@ interface MeetingListProps {
   isLoading?: boolean;
   searchQuery?: string;
   onJoinOrStart: (code: string) => void;
+  onSelectMeeting: (meeting: Meeting) => void;
   onScheduleClick?: () => void;
   onRefresh?: () => Promise<void> | void;
 }
@@ -47,6 +48,7 @@ export function MeetingList({
   isLoading = false,
   searchQuery = "",
   onJoinOrStart,
+  onSelectMeeting,
   onScheduleClick,
   onRefresh,
 }: MeetingListProps) {
@@ -406,6 +408,15 @@ export function MeetingList({
                 <article
                   key={meeting.id || meeting.code}
                   className={`${styles.meetingItem} ${isHighlighted ? styles.meetingItemHighlight : ""}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onSelectMeeting(meeting)}
+                  onKeyDown={(event) => {
+                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      onSelectMeeting(meeting);
+                    }
+                  }}
                 >
                   <div className={styles.info}>
                     <div className={styles.titleRow}>
@@ -438,7 +449,10 @@ export function MeetingList({
                         <button
                           type="button"
                           className={styles.startBtn}
-                          onClick={() => onJoinOrStart(meeting.code)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onJoinOrStart(meeting.code);
+                          }}
                         >
                           {isActive ? "Join" : "Start"}
                         </button>
@@ -446,7 +460,10 @@ export function MeetingList({
                         <button
                           type="button"
                           className={styles.rejoinBtn}
-                          onClick={() => onJoinOrStart(meeting.code)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onJoinOrStart(meeting.code);
+                          }}
                         >
                           Join
                         </button>
@@ -455,7 +472,10 @@ export function MeetingList({
                       <button
                         type="button"
                         className={styles.copyBtn}
-                        onClick={() => handleCopy(meeting.code)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleCopy(meeting.code);
+                        }}
                         title="Copy Invite"
                       >
                         {isCopied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}

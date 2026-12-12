@@ -17,6 +17,7 @@ export default function MeetingPage() {
   const rawCode = params?.code ?? "";
   const meetingCode = decodeURIComponent(rawCode).replace(/\s+/g, "");
   const initialName = searchParams.get("name") || "Alex Morgan";
+  const initialPasscode = searchParams.get("pwd") || "";
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [loadingMeeting, setLoadingMeeting] = useState(true);
@@ -32,7 +33,15 @@ export default function MeetingPage() {
     livekitToken: string | null;
   } | null>(null);
 
-  const media = useMediaStream({ autoStart: true });
+  const media = useMediaStream({ autoStart: false });
+
+  const requestAndEnableMedia = async () => {
+    const acquired = await media.retryMedia();
+    if (acquired) {
+      media.setMutedState(false);
+      if (media.isCameraOff) media.toggleCamera();
+    }
+  };
 
   useEffect(() => {
     if (!meetingCode) return;
@@ -65,7 +74,7 @@ export default function MeetingPage() {
     };
   }, [meetingCode]);
 
-  const handleJoin = async (displayName: string) => {
+  const handleJoin = async (displayName: string, passcode: string) => {
     setIsJoining(true);
     setJoinError(null);
     try {
@@ -77,12 +86,21 @@ export default function MeetingPage() {
         typeof window !== "undefined"
           ? sessionStorage.getItem(`zoom_host_intent_${meetingCode}`) === "1"
           : false;
+      const isHost = Boolean(hostToken || hasHostIntent);
+      const isMuted = media.isMuted || (!isHost && Boolean(meeting?.mute_on_entry));
+      const videoAllowed = isHost
+        ? meeting?.host_video !== false
+        : meeting?.participant_video !== false;
+      const isCameraOff = media.isCameraOff || !videoAllowed;
+      if (isMuted !== media.isMuted) media.setMutedState(isMuted);
+      if (isCameraOff && !media.isCameraOff) media.toggleCamera();
       const res = await joinMeeting(meetingCode, {
         name: displayName,
-        is_host: Boolean(hostToken || hasHostIntent),
+        is_host: isHost,
         host_token: hostToken ?? undefined,
-        is_muted: media.isMuted,
-        is_camera_off: media.isCameraOff,
+        passcode,
+        is_muted: isMuted,
+        is_camera_off: isCameraOff,
       });
       setJoinedState({
         meeting: res.meeting,
@@ -166,9 +184,22 @@ export default function MeetingPage() {
       permissionError={media.permissionError}
       isJoining={isJoining}
       joinError={joinError}
-      onToggleMic={() => media.toggleMic()}
-      onToggleCamera={() => media.toggleCamera()}
-      onJoin={handleJoin}
+      requiresPasscode={Boolean(meeting?.requires_passcode)}
+      initialPasscode={initialPasscode}
+      onToggleMic={() => {
+        if (!media.hasAudioTrack) void requestAndEnableMedia();
+        else media.toggleMic();
+      }}
+      onToggleCamera={() => {
+        if (!media.hasVideoTrack) void requestAndEnableMedia();
+        else media.toggleCamera();
+      }}
+      onRequestMedia={requestAndEnableMedia}
+      onContinueWithoutMedia={() => {
+        media.setMutedState(true);
+        if (!media.isCameraOff) media.toggleCamera();
+      }}
+      onJoin={(name, passcode) => handleJoin(name, passcode)}
     />
   );
 }

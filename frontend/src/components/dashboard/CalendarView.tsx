@@ -4,28 +4,15 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarIcon,
   CalendarLinkIcon,
-  ChatIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ChevronsLeftIcon,
   ChevronsRightIcon,
-  ClockIcon,
-  CloseIcon,
-  CopyIcon,
-  DescriptionLinesIcon,
-  EditPencilIcon,
   FilterFunnelIcon,
-  LinkPinIcon,
-  MoreDotsIcon,
-  NotesIcon,
-  PaperclipIcon,
-  ParticipantsIcon,
   PlusIcon,
   RefreshIcon,
-  TrashIcon,
-  VideoOnIcon,
   ViewDayIcon,
   ViewWeekIcon,
   ViewWorkWeekIcon,
@@ -33,10 +20,6 @@ import {
 import { MiniCalendar } from "@/components/dashboard/MiniCalendar";
 import {
   addDays,
-  buildInviteLink,
-  copyInviteLink,
-  formatMeetingCode,
-  getInitials,
   getMeetingDate,
   isSameDay,
   toDateKey,
@@ -50,7 +33,7 @@ interface CalendarViewProps {
   meetings: Meeting[];
   isLoading?: boolean;
   onRefresh: () => Promise<void> | void;
-  onJoinOrStart: (code: string) => void;
+  onSelectMeeting: (meeting: Meeting) => void;
   onScheduleClick: (initialDate?: Date) => void;
 }
 
@@ -131,35 +114,19 @@ function getMinuteOffsetClass(minutes: number): string {
   return MINUTE_BUCKET_CLASSES[bucket] ?? styles.min0;
 }
 
-function formatPopoverDateTime(meeting: Meeting): string {
-  const start = getMeetingDate(meeting);
-  if (!start) return "Instant Meeting";
-  const datePart = start.toLocaleDateString([], {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
-  const end = new Date(start.getTime() + (meeting.duration_minutes || 30) * 60_000);
-  const startStr = start.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const endStr = end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return `${datePart}, ${startStr} - ${endStr}`;
-}
 
 export function CalendarView({
   meetings,
   isLoading = false,
   onRefresh,
-  onJoinOrStart,
+  onSelectMeeting,
   onScheduleClick,
 }: CalendarViewProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
-  const [viewMode, setViewMode] = useState<CalendarViewMode>("work");
+  const [viewMode, setViewMode] = useState<CalendarViewMode>("week");
   const [showAlexCalendar, setShowAlexCalendar] = useState(true);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
-  const [showJoinInfo, setShowJoinInfo] = useState(false);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -209,7 +176,6 @@ export function CalendarView({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setSelectedMeeting(null);
         setShowCreateMenu(false);
         setShowFilterMenu(false);
         setShowViewMenu(false);
@@ -282,16 +248,6 @@ export function CalendarView({
       await onRefresh();
     } finally {
       setIsRefreshing(false);
-    }
-  };
-
-  const handleCopyInvite = async (code: string) => {
-    const ok = await copyInviteLink(code);
-    if (ok) {
-      setCopiedCode(code);
-      setTimeout(() => {
-        setCopiedCode((prev) => (prev === code ? null : prev));
-      }, 2000);
     }
   };
 
@@ -698,8 +654,7 @@ export function CalendarView({
                               className={`${styles.eventBlock} ${getDurationClass(meeting.duration_minutes)} ${minuteClass} ${isEnded ? styles.eventEnded : styles.eventUpcoming}`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setShowJoinInfo(false);
-                                setSelectedMeeting(meeting);
+                                onSelectMeeting(meeting);
                               }}
                               title={`${meeting.title} (${timeStr})`}
                             >
@@ -719,186 +674,7 @@ export function CalendarView({
         </div>
       </section>
 
-      {selectedMeeting && (
-        <div
-          className="modalBackdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="event-detail-title"
-          onClick={() => setSelectedMeeting(null)}
-        >
-          <div
-            className={styles.detailCard}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className={styles.detailTopBar}>
-              <button
-                type="button"
-                className={styles.detailTopIconBtn}
-                onClick={() => {
-                  setSelectedMeeting(null);
-                  onScheduleClick();
-                }}
-                aria-label="Edit meeting"
-                title="Edit"
-              >
-                <EditPencilIcon size={16} />
-              </button>
-              <button
-                type="button"
-                className={styles.detailTopIconBtn}
-                onClick={() => setSelectedMeeting(null)}
-                aria-label="Delete meeting"
-                title="Delete"
-              >
-                <TrashIcon size={16} />
-              </button>
-              <button
-                type="button"
-                className={styles.detailTopIconBtn}
-                aria-label="More options"
-                title="More"
-              >
-                <MoreDotsIcon size={16} />
-              </button>
-              <span className={styles.detailTopDivider} aria-hidden="true" />
-              <button
-                type="button"
-                className={styles.detailTopIconBtn}
-                onClick={() => setSelectedMeeting(null)}
-                aria-label="Close meeting details"
-                title="Close"
-              >
-                <CloseIcon size={17} />
-              </button>
-            </div>
 
-            <div className={styles.detailBody}>
-              <h2 id="event-detail-title" className={styles.detailTitle}>
-                {selectedMeeting.title}
-              </h2>
-
-              <div className={styles.detailRow}>
-                <ClockIcon size={16} className={styles.detailIcon} />
-                <span>{formatPopoverDateTime(selectedMeeting)}</span>
-              </div>
-
-              <div className={styles.detailRow}>
-                <VideoOnIcon size={16} className={styles.detailIcon} />
-                <div className={styles.detailActionCol}>
-                  <div className={styles.detailPrimaryBtns}>
-                    <button
-                      type="button"
-                      className={styles.detailStartBtn}
-                      onClick={() => {
-                        const code = selectedMeeting.code;
-                        setSelectedMeeting(null);
-                        onJoinOrStart(code);
-                      }}
-                    >
-                      <VideoOnIcon size={15} />
-                      <span>Start</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.detailChatBtn}
-                      onClick={() => setSelectedMeeting(null)}
-                    >
-                      <ChatIcon size={15} />
-                      <span>Chat</span>
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    className={styles.viewJoinInfoBtn}
-                    onClick={() => setShowJoinInfo((prev) => !prev)}
-                  >
-                    <span>{showJoinInfo ? "Hide join info" : "View join info"}</span>
-                  </button>
-
-                  {showJoinInfo && (
-                    <div className={styles.joinInfoBox}>
-                      <div>
-                        <strong>Meeting ID:</strong>{" "}
-                        {formatMeetingCode(selectedMeeting.code)}
-                      </div>
-                      <div>
-                        <strong>Host:</strong>{" "}
-                        {selectedMeeting.host_name?.trim() || "Alex Morgan"}
-                      </div>
-                      <div>
-                        <strong>Status:</strong> {selectedMeeting.status}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className={styles.detailDivider} />
-
-              <div className={styles.detailLinkRow}>
-                <LinkPinIcon size={16} className={styles.detailIcon} />
-                <button
-                  type="button"
-                  className={styles.joinUrlBtn}
-                  onClick={() => handleCopyInvite(selectedMeeting.code)}
-                  title="Copy join link"
-                >
-                  <span className={styles.joinUrlText}>
-                    {copiedCode === selectedMeeting.code
-                      ? "Copied join URL to clipboard"
-                      : buildInviteLink(selectedMeeting.code)}
-                  </span>
-                  {copiedCode === selectedMeeting.code ? (
-                    <CheckIcon size={14} />
-                  ) : (
-                    <CopyIcon size={14} />
-                  )}
-                </button>
-              </div>
-
-              <div className={styles.detailDivider} />
-
-              <div className={styles.inviteesSection}>
-                <div className={styles.detailRow}>
-                  <ParticipantsIcon size={16} className={styles.detailIcon} />
-                  <span className={styles.inviteesHeading}>Invitees</span>
-                </div>
-                <div className={styles.inviteeRow}>
-                  <span className={styles.inviteeAvatar} aria-hidden="true">
-                    {getInitials(selectedMeeting.host_name || "Alex Morgan")}
-                  </span>
-                  <span className={styles.inviteeName}>
-                    {selectedMeeting.host_name?.trim() || "Alex Morgan"} (Host)
-                  </span>
-                </div>
-              </div>
-
-              <div className={styles.detailDivider} />
-
-              <button type="button" className={styles.detailLinkAction}>
-                <PaperclipIcon size={16} className={styles.detailIcon} />
-                <span>Add attachments</span>
-              </button>
-
-              <div className={styles.detailDivider} />
-
-              <button type="button" className={styles.detailLinkAction}>
-                <NotesIcon size={16} className={styles.detailIcon} />
-                <span>Create agenda</span>
-              </button>
-
-              <div className={styles.detailDivider} />
-
-              <div className={styles.detailRowMuted}>
-                <DescriptionLinesIcon size={16} className={styles.detailIcon} />
-                <span>Description</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

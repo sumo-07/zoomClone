@@ -16,6 +16,21 @@ interface RawMeeting {
   code?: string;
   meeting_code?: string;
   title: string;
+  description?: string | null;
+  timezone_name?: string;
+  recurrence?: string;
+  recurrence_count?: number;
+  series_id?: string | null;
+  invitees?: string | null;
+  passcode?: string | null;
+  waiting_room?: boolean;
+  host_video?: boolean;
+  participant_video?: boolean;
+  audio_type?: string;
+  join_before_host_minutes?: number;
+  mute_on_entry?: boolean;
+  record_locally?: boolean;
+  requires_passcode?: boolean;
   host_name?: string;
   scheduled_at?: string | null;
   duration_minutes?: number | null;
@@ -53,6 +68,21 @@ function normalizeMeeting(raw: RawMeeting): Meeting {
     id: raw.id,
     code: raw.code ?? raw.meeting_code ?? "",
     title: raw.title,
+    description: raw.description ?? null,
+    timezone_name: raw.timezone_name,
+    recurrence: raw.recurrence,
+    recurrence_count: raw.recurrence_count,
+    series_id: raw.series_id ?? null,
+    invitees: raw.invitees ?? null,
+    passcode: raw.passcode ?? null,
+    waiting_room: raw.waiting_room,
+    host_video: raw.host_video,
+    participant_video: raw.participant_video,
+    audio_type: raw.audio_type,
+    join_before_host_minutes: raw.join_before_host_minutes,
+    mute_on_entry: raw.mute_on_entry,
+    record_locally: raw.record_locally,
+    requires_passcode: raw.requires_passcode,
     host_name: raw.host_name,
     scheduled_at: raw.scheduled_at ?? null,
     duration_minutes: raw.duration_minutes ?? undefined,
@@ -165,6 +195,13 @@ export async function getMeeting(code: string): Promise<Meeting> {
   return normalizeMeeting(raw);
 }
 
+export function deleteMeeting(code: string, hostToken: string): Promise<void> {
+  return request<void>(`/api/meetings/${encodeURIComponent(code)}`, {
+    method: "DELETE",
+    headers: { "X-Host-Token": hostToken },
+  });
+}
+
 export async function joinMeeting(
   code: string,
   payload: JoinMeetingRequest
@@ -183,6 +220,7 @@ export async function joinMeeting(
       display_name: payload.name,
       is_host: payload.is_host ?? false,
       ...(payload.host_token ? { host_token: payload.host_token } : {}),
+      ...(payload.passcode ? { passcode: payload.passcode } : {}),
       is_muted: payload.is_muted ?? false,
       is_video_on: !(payload.is_camera_off ?? false),
     }),

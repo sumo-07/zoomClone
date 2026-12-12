@@ -35,16 +35,17 @@ export function parseMeetingCodeFromInput(input: string): string | null {
   return cleanAlpha.length >= 4 ? cleanAlpha : null;
 }
 
-export function buildInviteLink(code: string): string {
+export function buildInviteLink(code: string, passcode?: string | null): string {
   const cleanCode = code.replace(/\s+/g, "");
+  const suffix = passcode ? `?pwd=${encodeURIComponent(passcode)}` : "";
   if (typeof window === "undefined") {
-    return `/meeting/${cleanCode}`;
+    return `/meeting/${cleanCode}${suffix}`;
   }
-  return `${window.location.origin}/meeting/${cleanCode}`;
+  return `${window.location.origin}/meeting/${cleanCode}${suffix}`;
 }
 
-export async function copyInviteLink(code: string): Promise<boolean> {
-  const link = buildInviteLink(code);
+export async function copyInviteLink(code: string, passcode?: string | null): Promise<boolean> {
+  const link = buildInviteLink(code, passcode);
   try {
     await navigator.clipboard.writeText(link);
     return true;

@@ -223,6 +223,9 @@
 
 .body {
   padding: 4px 18px 18px;
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .list {
@@ -237,6 +240,12 @@
   border-radius: 12px;
   background-color: #FFFFFF;
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
+  cursor: pointer;
+}
+
+.meetingItem:focus-visible {
+  outline: 2px solid #0D6BDE;
+  outline-offset: 2px;
 }
 
 .meetingItem:hover {

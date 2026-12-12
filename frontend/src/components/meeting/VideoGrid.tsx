@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import type { Participant } from "@/types/meeting";
 import type { VideoViewMode } from "./MeetingTopBar";
 import { VideoTile } from "./VideoTile";
@@ -34,6 +34,7 @@ export function VideoGrid({
   controlsVisible,
 }: VideoGridProps) {
   const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const presentationRef = useRef<HTMLDivElement>(null);
 
   const visibleParticipants = useMemo(
     () =>
@@ -75,7 +76,9 @@ export function VideoGrid({
     );
   }
 
-  if (viewMode === "speaker" && primaryParticipant) {
+  const screenSharer = visibleParticipants.find((p) => p.is_screen_sharing);
+
+  if ((viewMode === "speaker" || pinnedId || screenSharer) && primaryParticipant) {
     const stripParticipants = visibleParticipants.filter(
       (p) => p.id !== primaryParticipant.id
     );
@@ -87,6 +90,7 @@ export function VideoGrid({
     return (
       <div
         className={`${styles.speakerLayout} ${!controlsVisible ? styles.speakerLayoutImmersed : ""}`}
+        ref={presentationRef}
       >
         {stripParticipants.length > 0 && (
           <div className={styles.speakerStrip} aria-label="Other participants">
@@ -102,7 +106,8 @@ export function VideoGrid({
                   isLocal={isLocal}
                   compact
                   isActiveSpeaker={!p.is_muted}
-                  onSelect={() => setPinnedId(p.id)}
+                  onPin={() => setPinnedId((current) => current === p.id ? null : p.id)}
+                  isPinned={pinnedId === p.id}
                 />
               );
             })}
@@ -115,6 +120,17 @@ export function VideoGrid({
             stream={primaryStream}
             isLocal={isPrimaryLocal}
             isActiveSpeaker={!primaryParticipant.is_muted}
+            onPin={() => setPinnedId((current) => current === primaryParticipant.id ? null : primaryParticipant.id)}
+            isPinned={pinnedId === primaryParticipant.id}
+            onFullscreen={primaryParticipant.is_screen_sharing ? () => {
+              const element = presentationRef.current;
+              if (!element) return;
+              if (document.fullscreenElement) {
+                void document.exitFullscreen().catch(() => undefined);
+              } else {
+                void element.requestFullscreen().catch(() => undefined);
+              }
+            } : undefined}
           />
         </div>
       </div>
@@ -138,6 +154,8 @@ export function VideoGrid({
             stream={stream}
             isLocal={isLocal}
             isActiveSpeaker={!p.is_muted}
+            onPin={() => setPinnedId((current) => current === p.id ? null : p.id)}
+            isPinned={pinnedId === p.id}
           />
         );
       })}

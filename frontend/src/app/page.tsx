@@ -7,6 +7,7 @@ import { CalendarView } from "@/components/dashboard/CalendarView";
 import { ClockWidget } from "@/components/dashboard/ClockWidget";
 import {
   JoinMeetingModal,
+  ScheduleConfirmationModal,
   ScheduleMeetingModal,
   SettingsModal,
 } from "@/components/dashboard/DashboardModals";
@@ -14,6 +15,7 @@ import {
   MeetingList,
   type MeetingListTab,
 } from "@/components/dashboard/MeetingList";
+import { MeetingDetailsModal } from "@/components/dashboard/MeetingDetailsModal";
 import { Navbar } from "@/components/dashboard/Navbar";
 import { type RailSection, SideRail } from "@/components/dashboard/SideRail";
 import {
@@ -24,7 +26,7 @@ import {
   RecordingsIcon,
   SparklesIcon,
 } from "@/components/Icons";
-import { createMeeting, listMeetings } from "@/lib/api";
+import { createMeeting, deleteMeeting as deleteMeetingApi, listMeetings } from "@/lib/api";
 import type { Meeting } from "@/types/meeting";
 import styles from "./page.module.css";
 
@@ -37,12 +39,14 @@ export default function DashboardPage() {
   >(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [showJoinModal, setShowJoinModal] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [scheduledConfirmation, setScheduledConfirmation] = useState<Meeting | null>(null);
   const [scheduleInitialDate, setScheduleInitialDate] = useState<Date | null>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
 
@@ -61,6 +65,19 @@ export default function DashboardPage() {
       setIsLoading(false);
     }
   }, []);
+
+  const removeMeeting = async (meeting: Meeting) => {
+    const hostToken = typeof window === "undefined"
+      ? null
+      : sessionStorage.getItem(`zoom_host_token_${meeting.code}`);
+    if (!hostToken) {
+      throw new Error("Host access is required to remove this meeting. Reopen the browser session that created it.");
+    }
+    await deleteMeetingApi(meeting.code, hostToken);
+    setMeetings((current) => current.filter((item) => item.code !== meeting.code));
+    setSelectedMeeting(null);
+    void fetchMeetings();
+  };
 
   useEffect(() => {
     fetchMeetings();
@@ -180,7 +197,11 @@ export default function DashboardPage() {
                 <ActionTiles
                   onNewMeeting={handleNewMeeting}
                   onJoinMeeting={() => setShowJoinModal(true)}
-                  onScheduleMeeting={() => setShowScheduleModal(true)}
+                  onScheduleMeeting={() => {
+                    setActiveSection("calendar");
+                    setScheduleInitialDate(null);
+                    setShowScheduleModal(true);
+                  }}
                   onShareScreen={() => setShowJoinModal(true)}
                   isCreating={isCreating}
                 />
@@ -239,6 +260,7 @@ export default function DashboardPage() {
                   isLoading={isLoading}
                   searchQuery={searchQuery}
                   onJoinOrStart={startMeetingAsHost}
+                  onSelectMeeting={setSelectedMeeting}
                   onScheduleClick={() => {
                     setScheduleInitialDate(null);
                     setShowScheduleModal(true);
@@ -265,7 +287,7 @@ export default function DashboardPage() {
                 meetings={filteredMeetings}
                 isLoading={isLoading}
                 onRefresh={fetchMeetings}
-                onJoinOrStart={startMeetingAsHost}
+                onSelectMeeting={setSelectedMeeting}
                 onScheduleClick={(initialDate) => {
                   setScheduleInitialDate(initialDate ?? null);
                   setShowScheduleModal(true);
@@ -320,8 +342,32 @@ export default function DashboardPage() {
           onScheduled={(meeting) => {
             setShowScheduleModal(false);
             setScheduleInitialDate(null);
+            if (typeof window !== "undefined" && meeting.host_token) {
+              sessionStorage.setItem(`zoom_host_token_${meeting.code}`, meeting.host_token);
+            }
             setMeetings((prev) => [meeting, ...prev]);
+            void fetchMeetings();
+            setScheduledConfirmation(meeting);
           }}
+        />
+      )}
+
+      {scheduledConfirmation && (
+        <ScheduleConfirmationModal
+          meeting={scheduledConfirmation}
+          onClose={() => setScheduledConfirmation(null)}
+        />
+      )}
+
+      {selectedMeeting && (
+        <MeetingDetailsModal
+          meeting={selectedMeeting}
+          onClose={() => setSelectedMeeting(null)}
+          onStart={(code) => {
+            setSelectedMeeting(null);
+            startMeetingAsHost(code);
+          }}
+          onDelete={removeMeeting}
         />
       )}
 

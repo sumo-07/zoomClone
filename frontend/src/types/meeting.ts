@@ -4,6 +4,21 @@ export interface Meeting {
   id: string;
   code: string;
   title: string;
+  description?: string | null;
+  timezone_name?: string;
+  recurrence?: string;
+  recurrence_count?: number;
+  series_id?: string | null;
+  invitees?: string | null;
+  passcode?: string | null;
+  waiting_room?: boolean;
+  host_video?: boolean;
+  participant_video?: boolean;
+  audio_type?: string;
+  join_before_host_minutes?: number;
+  mute_on_entry?: boolean;
+  record_locally?: boolean;
+  requires_passcode?: boolean;
   host_name?: string;
   scheduled_at?: string | null;
   duration_minutes?: number;
@@ -27,6 +42,19 @@ export interface Participant {
 
 export interface CreateMeetingRequest {
   title: string;
+  description?: string | null;
+  timezone_name?: string;
+  recurrence?: "never" | "daily" | "weekly" | "monthly";
+  recurrence_count?: number;
+  invitees?: string | null;
+  passcode?: string | null;
+  waiting_room?: boolean;
+  host_video?: boolean;
+  participant_video?: boolean;
+  audio_type?: "computer" | "telephone" | "both";
+  join_before_host_minutes?: number;
+  mute_on_entry?: boolean;
+  record_locally?: boolean;
   host_name?: string;
   scheduled_at?: string | null;
   duration_minutes?: number;
@@ -35,6 +63,7 @@ export interface CreateMeetingRequest {
 
 export interface JoinMeetingRequest {
   name: string;
+  passcode?: string;
   is_host?: boolean;
   host_token?: string | null;
   is_muted?: boolean;

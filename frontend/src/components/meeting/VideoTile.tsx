@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { MicOffIcon } from "@/components/Icons";
+import { FullscreenIcon, MicOffIcon } from "@/components/Icons";
 import { getInitials } from "@/lib/meeting";
 import type { Participant } from "@/types/meeting";
 import styles from "./VideoTile.module.css";
@@ -12,7 +12,9 @@ interface VideoTileProps {
   isLocal: boolean;
   compact?: boolean;
   isActiveSpeaker?: boolean;
-  onSelect?: () => void;
+  onPin?: () => void;
+  isPinned?: boolean;
+  onFullscreen?: () => void;
 }
 
 export function VideoTile({
@@ -21,7 +23,9 @@ export function VideoTile({
   isLocal,
   compact = false,
   isActiveSpeaker = false,
-  onSelect,
+  onPin,
+  isPinned = false,
+  onFullscreen,
 }: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -55,6 +59,7 @@ export function VideoTile({
       : participant.is_host
         ? styles.tileHighlight
         : "",
+    isPinned ? styles.tilePinned : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -62,19 +67,6 @@ export function VideoTile({
   return (
     <div
       className={tileClasses}
-      onClick={onSelect}
-      role={onSelect ? "button" : undefined}
-      tabIndex={onSelect ? 0 : undefined}
-      onKeyDown={
-        onSelect
-          ? (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onSelect();
-              }
-            }
-          : undefined
-      }
     >
       {showVideo ? (
         <video
@@ -96,6 +88,41 @@ export function VideoTile({
 
       {participant.is_screen_sharing && !compact && (
         <span className={styles.sharingTag}>Sharing Screen</span>
+      )}
+
+      {(onPin || onFullscreen) && (
+        <div className={styles.tileActions}>
+          {onPin && (
+            <button
+              type="button"
+              className={`${styles.tileAction} ${isPinned ? styles.tileActionActive : ""}`}
+              aria-label={isPinned ? `Unpin ${participant.name}` : `Pin ${participant.name}`}
+              aria-pressed={isPinned}
+              onClick={(event) => {
+                event.stopPropagation();
+                onPin();
+              }}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m16 3 5 5-4 1-4 4 3 3-2 2-4-4-5 7 2-9-4-4 2-2 3 3 4-4 1-4Z" />
+              </svg>
+            </button>
+          )}
+          {onFullscreen && (
+            <button
+              type="button"
+              className={styles.tileAction}
+              aria-label="Fullscreen shared screen"
+              title="Fullscreen shared screen"
+              onClick={(event) => {
+                event.stopPropagation();
+                onFullscreen();
+              }}
+            >
+              <FullscreenIcon size={15} />
+            </button>
+          )}
+        </div>
       )}
 
       <div

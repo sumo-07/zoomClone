@@ -93,6 +93,11 @@
   display: flex;
 }
 
+.speakerLayout:fullscreen {
+  padding: 20px;
+  background-color: #0d0d0d;
+}
+
 @media (max-width: 720px) {
   .grid2,
   .grid4,
