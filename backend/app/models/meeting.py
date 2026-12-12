@@ -49,6 +49,10 @@ class Meeting(Base):
         return bool(self.passcode)
 
     @property
+    def host_name(self) -> str | None:
+        return self.host.name if self.host else None
+
+    @property
     def restart_expires_at(self) -> datetime | None:
         if self.is_instant:
             return None

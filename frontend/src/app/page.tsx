@@ -26,7 +26,7 @@ import {
   RecordingsIcon,
   SparklesIcon,
 } from "@/components/Icons";
-import { createMeeting, deleteMeeting as deleteMeetingApi, getMeeting, getMeetingPasscode, listMeetings } from "@/lib/api";
+import { createMeeting, deleteMeeting as deleteMeetingApi, getMeeting, getMeetingPasscode, getProfile, listMeetings, updateProfile } from "@/lib/api";
 import { getStoredMeetingPasscode, storeMeetingPasscode } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./page.module.css";
@@ -40,6 +40,7 @@ export default function DashboardPage() {
   >(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [profileName, setProfileName] = useState("Alex Morgan");
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
   const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -98,6 +99,19 @@ export default function DashboardPage() {
     fetchMeetings();
   }, [fetchMeetings]);
 
+  useEffect(() => {
+    void getProfile().then((profile) => setProfileName(profile.name)).catch(() => {
+      // Keep the seeded default name visible while the profile service is unavailable.
+    });
+  }, []);
+
+  const saveProfileName = async (name: string) => {
+    const profile = await updateProfile(name);
+    setProfileName(profile.name);
+    setMeetings((current) => current.map((meeting) => ({ ...meeting, host_name: profile.name })));
+    setSelectedMeeting((current) => current ? { ...current, host_name: profile.name } : current);
+  };
+
   const navigateToMeeting = (code: string, name?: string, occurrenceAt?: string | null) => {
     if (!code || code === "undefined") {
       setError("Invalid meeting code.");
@@ -114,7 +128,7 @@ export default function DashboardPage() {
     if (typeof window !== "undefined" && code) {
       sessionStorage.setItem(`zoom_host_intent_${code}`, "1");
     }
-    navigateToMeeting(code, "Alex Morgan", occurrenceAt);
+    navigateToMeeting(code, profileName, occurrenceAt);
   };
 
   const handleNewMeeting = async (usePmi?: boolean) => {
@@ -124,9 +138,9 @@ export default function DashboardPage() {
     try {
       const meeting = await createMeeting({
         title: usePmi
-          ? "Alex Morgan's Personal Meeting Room"
-          : "Alex Morgan's Zoom Meeting",
-        host_name: "Alex Morgan",
+          ? `${profileName}'s Personal Meeting Room`
+          : `${profileName}'s Zoom Meeting`,
+        host_name: profileName,
         is_instant: true,
       });
       if (!meeting.code) {
@@ -135,7 +149,7 @@ export default function DashboardPage() {
       if (typeof window !== "undefined" && meeting.host_token) {
         sessionStorage.setItem(`zoom_host_token_${meeting.code}`, meeting.host_token);
       }
-      navigateToMeeting(meeting.code, "Alex Morgan");
+      navigateToMeeting(meeting.code, profileName);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start meeting.");
       setIsCreating(false);
@@ -174,6 +188,7 @@ export default function DashboardPage() {
   return (
     <div className={styles.page}>
       <Navbar
+        profileName={profileName}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         meetings={meetings}
@@ -306,6 +321,7 @@ export default function DashboardPage() {
             {activeSection === "calendar" && (
               <CalendarView
                 meetings={calendarMeetings}
+                profileName={profileName}
                 isLoading={isLoading}
                 onRefresh={fetchMeetings}
                 onSelectMeeting={setSelectedMeeting}
@@ -345,6 +361,7 @@ export default function DashboardPage() {
 
       {showJoinModal && (
         <JoinMeetingModal
+          defaultName={profileName}
           onClose={() => setShowJoinModal(false)}
           onJoin={(code, name) => {
             setShowJoinModal(false);
@@ -408,7 +425,11 @@ export default function DashboardPage() {
       )}
 
       {showSettingsModal && (
-        <SettingsModal onClose={() => setShowSettingsModal(false)} />
+        <SettingsModal
+          profileName={profileName}
+          onSaveProfileName={saveProfileName}
+          onClose={() => setShowSettingsModal(false)}
+        />
       )}
     </div>
   );

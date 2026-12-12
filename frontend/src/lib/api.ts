@@ -12,6 +12,11 @@ import type {
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:8000";
 
+export interface UserProfile {
+  name: string;
+  email: string;
+}
+
 interface RawMeeting {
   id: string;
   code?: string;
@@ -172,6 +177,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function checkHealth(): Promise<{ status: string }> {
   return request<{ status: string }>("/api/health");
+}
+
+export function getProfile(): Promise<UserProfile> {
+  return request<UserProfile>("/api/profile");
+}
+
+export function updateProfile(name: string): Promise<UserProfile> {
+  return request<UserProfile>("/api/profile", {
+    method: "PUT",
+    body: JSON.stringify({ name }),
+  });
 }
 
 export async function listMeetings(): Promise<Meeting[]> {
