@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWebRTC } from "@/hooks/useWebRTC";
 import { endMeeting, getMeetingChatHistory, getWaitingRoom, leaveMeeting, updateControls } from "@/lib/api";
@@ -339,32 +339,41 @@ export function MeetingRoom({
   const isInitialConnecting = !hasConnectedOnce && !isConnected;
 
   // Keep local participant's live media state reflected immediately in the grid/sidebar
-  const mergedParticipants = participants.map((p) =>
-    p.id === localParticipant.id
-      ? {
-          ...p,
-          is_muted: media.isMuted,
-          is_camera_off: media.isCameraOff,
-          is_screen_sharing: media.isScreenSharing,
-          is_host: isLocalHost,
-          allow_multi_pin: p.allow_multi_pin,
-        }
-      : p
-  );
+  const displayParticipants = useMemo(() => {
+    const mergedParticipants = participants.map((p) =>
+      p.id === localParticipant.id
+        ? {
+            ...p,
+            is_muted: media.isMuted,
+            is_camera_off: media.isCameraOff,
+            is_screen_sharing: media.isScreenSharing,
+            is_host: isLocalHost,
+            allow_multi_pin: p.allow_multi_pin,
+          }
+        : p
+    );
 
-  const hasLocal = mergedParticipants.some((p) => p.id === localParticipant.id);
-  const displayParticipants = hasLocal
-    ? mergedParticipants
-    : [
-        {
-          ...localParticipant,
-          is_host: isLocalHost,
-          is_muted: media.isMuted,
-          is_camera_off: media.isCameraOff,
-          is_screen_sharing: media.isScreenSharing,
-        },
-        ...mergedParticipants,
-      ];
+    const hasLocal = mergedParticipants.some((p) => p.id === localParticipant.id);
+    return hasLocal
+      ? mergedParticipants
+      : [
+          {
+            ...localParticipant,
+            is_host: isLocalHost,
+            is_muted: media.isMuted,
+            is_camera_off: media.isCameraOff,
+            is_screen_sharing: media.isScreenSharing,
+          },
+          ...mergedParticipants,
+        ];
+  }, [
+    participants,
+    localParticipant,
+    media.isMuted,
+    media.isCameraOff,
+    media.isScreenSharing,
+    isLocalHost,
+  ]);
 
   const chatParticipantsDependency = JSON.stringify(displayParticipants);
   useEffect(() => {
@@ -557,14 +566,18 @@ export function MeetingRoom({
     }).catch(() => undefined);
   };
 
-  const handleTogglePin = (participantId: string) => {
+  const handleTogglePin = useCallback((participantId: string) => {
     setPinnedIds((current) => {
       if (current.includes(participantId)) return current.filter((id) => id !== participantId);
       return isLocalHost || Boolean(displayParticipants.find((p) => p.id === localParticipant.id)?.allow_multi_pin)
         ? [...current, participantId]
         : [participantId];
     });
-  };
+  }, [isLocalHost, displayParticipants, localParticipant.id]);
+
+  const handleOpenParticipants = useCallback(() => {
+    setIsParticipantsOpen(true);
+  }, []);
 
 
   const handleHostRemoveParticipant = async (targetId: string) => {
@@ -735,7 +748,7 @@ export function MeetingRoom({
           controlsVisible={effectiveControlsVisible}
           pinnedIds={pinnedIds}
           onTogglePin={handleTogglePin}
-          onOpenParticipants={() => setIsParticipantsOpen(true)}
+          onOpenParticipants={handleOpenParticipants}
         />
 
         {isInitialConnecting && (

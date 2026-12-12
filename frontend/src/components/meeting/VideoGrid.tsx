@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Participant } from "@/types/meeting";
 import { getInitials } from "@/lib/meeting";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/Icons";
@@ -33,7 +33,7 @@ function getGridClass(count: number): string {
   return styles.grid12;
 }
 
-export function VideoGrid({
+export const VideoGrid = React.memo(function VideoGrid({
   participants,
   localParticipantId,
   localStream,
@@ -63,13 +63,33 @@ export function VideoGrid({
         Math.ceil(
           (visibleParticipants.length - MAX_TILES_PER_PAGE) / PAGE_SLICE_WITH_OVERFLOW
         );
-  const safePage = Math.min(page, totalPages - 1);
+  const safePage = Math.max(0, Math.min(page, totalPages - 1));
 
   useEffect(() => {
-    if (page > totalPages - 1) {
-      setPage(Math.max(0, totalPages - 1));
+    if (safePage !== page) {
+      setPage(safePage);
     }
-  }, [page, totalPages]);
+  }, [safePage, page]);
+
+  const handleFullscreen = useCallback(() => {
+    const element = presentationRef.current;
+    if (!element) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void element.requestFullscreen().catch(() => undefined);
+    }
+  }, []);
+
+  const isLastPage = safePage === totalPages - 1;
+
+  const handleOverflowActivate = useCallback(() => {
+    if (!isLastPage) {
+      setPage((p) => Math.min(totalPages - 1, p + 1));
+    } else if (onOpenParticipants) {
+      onOpenParticipants();
+    }
+  }, [isLastPage, totalPages, onOpenParticipants]);
 
   const primaryParticipant = useMemo(() => {
     if (visibleParticipants.length === 0) return null;
@@ -133,7 +153,7 @@ export function VideoGrid({
                   isLocal={isLocal}
                   compact
                   isActiveSpeaker={!p.is_muted}
-                  onPin={() => onTogglePin(p.id)}
+                  onPin={onTogglePin}
                   isPinned={pinnedIds.includes(p.id)}
                 />
               );
@@ -147,24 +167,15 @@ export function VideoGrid({
             stream={primaryStream}
             isLocal={isPrimaryLocal}
             isActiveSpeaker={!primaryParticipant.is_muted}
-            onPin={() => onTogglePin(primaryParticipant.id)}
+            onPin={onTogglePin}
             isPinned={pinnedIds.includes(primaryParticipant.id)}
-            onFullscreen={primaryParticipant.is_screen_sharing ? () => {
-              const element = presentationRef.current;
-              if (!element) return;
-              if (document.fullscreenElement) {
-                void document.exitFullscreen().catch(() => undefined);
-              } else {
-                void element.requestFullscreen().catch(() => undefined);
-              }
-            } : undefined}
+            onFullscreen={primaryParticipant.is_screen_sharing ? handleFullscreen : undefined}
           />
         </div>
       </div>
     );
   }
 
-  const isLastPage = safePage === totalPages - 1;
   const startIdx = safePage * PAGE_SLICE_WITH_OVERFLOW;
   const sliceCount =
     visibleParticipants.length <= MAX_TILES_PER_PAGE || isLastPage
@@ -175,14 +186,6 @@ export function VideoGrid({
   const showOverflowTile = remainingParticipants.length > 0;
   const renderedTileCount = pageParticipants.length + (showOverflowTile ? 1 : 0);
   const gridClass = getGridClass(renderedTileCount);
-
-  const handleOverflowActivate = () => {
-    if (!isLastPage) {
-      setPage((prev) => Math.min(totalPages - 1, prev + 1));
-    } else if (onOpenParticipants) {
-      onOpenParticipants();
-    }
-  };
 
   return (
     <div className={styles.galleryStage}>
@@ -211,10 +214,14 @@ export function VideoGrid({
             role="button"
             tabIndex={0}
             className={styles.overflowTile}
-            onClick={handleOverflowActivate}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOverflowActivate();
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
+                e.stopPropagation();
                 handleOverflowActivate();
               }
             }}
@@ -252,7 +259,10 @@ export function VideoGrid({
           <button
             type="button"
             className={`${styles.pageNavBtn} ${styles.pageNavPrev}`}
-            onClick={() => setPage((prev) => Math.max(0, prev - 1))}
+            onClick={(e) => {
+              e.stopPropagation();
+              setPage((p) => Math.max(0, p - 1));
+            }}
             disabled={safePage === 0}
             aria-label="Previous gallery page"
           >
@@ -262,7 +272,10 @@ export function VideoGrid({
           <button
             type="button"
             className={`${styles.pageNavBtn} ${styles.pageNavNext}`}
-            onClick={() => setPage((prev) => Math.min(totalPages - 1, prev + 1))}
+            onClick={(e) => {
+              e.stopPropagation();
+              setPage((p) => Math.min(totalPages - 1, p + 1));
+            }}
             disabled={safePage >= totalPages - 1}
             aria-label="Next gallery page"
           >
@@ -279,4 +292,4 @@ export function VideoGrid({
       )}
     </div>
   );
-}
+});
