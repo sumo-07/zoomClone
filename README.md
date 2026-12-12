@@ -107,6 +107,7 @@ uvicorn app.main:app --reload --port 8000 --workers 1
   ```bash
   .venv/bin/pytest -v
   ```
+- Reset & re-seed `zoom.db` anytime with `./reseed` from the repo root (or `./reseed --save` to snapshot the current default user and meetings into `backend/app/default_seed.json`).
 
 ### 2. Frontend (Next.js)
 
