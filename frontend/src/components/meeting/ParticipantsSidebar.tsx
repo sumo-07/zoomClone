@@ -16,6 +16,7 @@ import styles from "./ParticipantsSidebar.module.css";
 interface ParticipantsSidebarProps {
   meetingCode: string;
   participants: Participant[];
+  waitingParticipants: Participant[];
   localParticipantId: string;
   isLocalHost: boolean;
   onClose: () => void;
@@ -23,6 +24,8 @@ interface ParticipantsSidebarProps {
   onAskUnmute: (participantId: string) => void;
   onRemoveParticipant: (participantId: string) => void;
   onMuteAll: () => void;
+  onAdmitParticipant: (participantId: string) => void;
+  onDenyParticipant: (participantId: string) => void;
 }
 
 function getParticipantSuffix(isSelf: boolean, isHost: boolean): string {
@@ -35,6 +38,7 @@ function getParticipantSuffix(isSelf: boolean, isHost: boolean): string {
 export function ParticipantsSidebar({
   meetingCode,
   participants,
+  waitingParticipants,
   localParticipantId,
   isLocalHost,
   onClose,
@@ -42,6 +46,8 @@ export function ParticipantsSidebar({
   onAskUnmute,
   onRemoveParticipant,
   onMuteAll,
+  onAdmitParticipant,
+  onDenyParticipant,
 }: ParticipantsSidebarProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -69,6 +75,27 @@ export function ParticipantsSidebar({
       </div>
 
       <div className={styles.list}>
+        {isLocalHost && waitingParticipants.length > 0 && (
+          <section className={styles.waitingSection} aria-label="Waiting room">
+            <h3 className={styles.waitingTitle}>Waiting to join ({waitingParticipants.length})</h3>
+            {waitingParticipants.map((p) => (
+              <div key={p.id} className={styles.waitingRow}>
+                <div className={styles.userInfo}>
+                  <span className={styles.avatar}>{getInitials(p.name)}</span>
+                  <span className={styles.name}>{p.name}</span>
+                </div>
+                <div className={styles.waitingActions}>
+                  <button type="button" className={styles.denyBtn} onClick={() => onDenyParticipant(p.id)}>
+                    Remove
+                  </button>
+                  <button type="button" className={styles.admitBtn} onClick={() => onAdmitParticipant(p.id)}>
+                    Admit
+                  </button>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
         {participants.map((p, idx) => {
           const key = p.id || `participant-${idx}`;
           const isSelf = p.id === localParticipantId;

@@ -12,6 +12,8 @@ ControlAction = Literal[
     "remove",
     "end",
     "ask_unmute",
+    "admit",
+    "deny",
 ]
 
 
@@ -102,6 +104,7 @@ class JoinMeetingRequest(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=120)
     is_host: bool = False
     host_token: str | None = None
+    participant_id: str | None = None
     passcode: str | None = None
     is_muted: bool = False
     is_video_on: bool = True
@@ -112,6 +115,7 @@ class JoinMeetingResponse(BaseModel):
 
     participant_id: str
     role: str
+    participant: ParticipantOut
     meeting: MeetingOut
     participants: list[ParticipantOut]
     livekit_url: str | None = None

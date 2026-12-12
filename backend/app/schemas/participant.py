@@ -13,6 +13,7 @@ class ParticipantOut(BaseModel):
     role: str
     is_muted: bool
     is_video_on: bool
+    is_waiting: bool = False
     is_removed: bool
     joined_at: datetime
     left_at: datetime | None = None

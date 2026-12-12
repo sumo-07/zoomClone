@@ -37,6 +37,7 @@ export interface Participant {
   is_muted: boolean;
   is_camera_off: boolean;
   is_screen_sharing?: boolean;
+  is_waiting?: boolean;
   joined_at?: string;
 }
 
@@ -85,7 +86,11 @@ export type ControlAction =
   | "mute_all"
   | "remove"
   | "end"
-  | "ask_unmute";
+  | "ask_unmute"
+  | "admit"
+  | "deny";
+
+export type WaitingRoomStatus = "waiting" | "admitted" | "denied" | "ended" | "left";
 
 export interface ControlPayload {
   action: ControlAction;

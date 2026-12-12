@@ -85,6 +85,68 @@ def test_create_instant_and_scheduled_meetings(client: TestClient):
     assert sched_data["meeting_code"].isdigit()
 
 
+def test_waiting_room_admit_and_deny_flow(client: TestClient):
+    code = client.post(
+        "/api/meetings",
+        json={"title": "Waiting Room", "is_instant": True, "waiting_room": True},
+    ).json()["meeting_code"]
+    host = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Host", "is_host": True}
+    ).json()
+    host_id = host["participant_id"]
+
+    guest = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Guest"}
+    ).json()
+    guest_id = guest["participant_id"]
+    assert guest["participant"]["is_waiting"] is True
+    assert guest["livekit_token"] is None
+    assert [p["id"] for p in guest["participants"]] == [host_id]
+
+    waiting = client.get(f"/api/meetings/{code}/waiting-room")
+    assert waiting.status_code == 403
+    waiting = client.get(
+        f"/api/meetings/{code}/waiting-room", headers={"X-Participant-Id": host_id}
+    )
+    assert waiting.status_code == 200
+    assert [p["id"] for p in waiting.json()] == [guest_id]
+
+    admitted = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "admit", "target_participant_id": guest_id},
+    )
+    assert admitted.status_code == 200
+    assert admitted.json()["status"] == "admitted"
+    assert client.get(
+        f"/api/meetings/{code}/waiting-room/status",
+        headers={"X-Participant-Id": guest_id},
+    ).json()["status"] == "admitted"
+
+    resumed = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Guest", "participant_id": guest_id},
+    )
+    assert resumed.status_code == 200
+    assert resumed.json()["participant_id"] == guest_id
+    assert resumed.json()["participant"]["is_waiting"] is False
+    assert len(resumed.json()["participants"]) == 2
+
+    second_guest = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Second guest"}
+    ).json()
+    denied = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "deny", "target_participant_id": second_guest["participant_id"]},
+    )
+    assert denied.status_code == 200
+    assert client.get(
+        f"/api/meetings/{code}/waiting-room/status",
+        headers={"X-Participant-Id": second_guest["participant_id"]},
+    ).json()["status"] == "denied"
+
+
 def test_join_validation_and_host_starts_scheduled_meeting(client: TestClient):
     missing = client.post("/api/meetings/0000000000/join", json={"display_name": "Guest"})
     assert missing.status_code == 404

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWebRTC } from "@/hooks/useWebRTC";
-import { endMeeting, leaveMeeting, updateControls } from "@/lib/api";
+import { endMeeting, getWaitingRoom, leaveMeeting, updateControls } from "@/lib/api";
 import type { UseMediaStreamReturn } from "@/hooks/useMediaStream";
 import type { Meeting, Participant } from "@/types/meeting";
 import { ControlBar } from "./ControlBar";
@@ -41,6 +41,7 @@ export function MeetingRoom({
   const [barPopoverOpen, setBarPopoverOpen] = useState(false);
   const [hasConnectedOnce, setHasConnectedOnce] = useState(false);
   const [permissionToastDismissed, setPermissionToastDismissed] = useState(false);
+  const [waitingParticipants, setWaitingParticipants] = useState<Participant[]>([]);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleForceMute = useCallback(() => {
@@ -100,6 +101,30 @@ export function MeetingRoom({
       setPermissionToastDismissed(false);
     }
   }, [media.permissionError]);
+
+  const refreshWaitingParticipants = useCallback(async () => {
+    if (!localParticipant.is_host) return;
+    try {
+      setWaitingParticipants(await getWaitingRoom(meeting.code, localParticipant.id));
+    } catch {
+      setWaitingParticipants([]);
+    }
+  }, [localParticipant.id, localParticipant.is_host, meeting.code]);
+
+  useEffect(() => {
+    if (!localParticipant.is_host) return;
+    void refreshWaitingParticipants();
+    const timer = window.setInterval(() => void refreshWaitingParticipants(), 2500);
+    return () => window.clearInterval(timer);
+  }, [localParticipant.is_host, refreshWaitingParticipants]);
+
+  const handleWaitingRoomAction = useCallback(async (action: "admit" | "deny", participantId: string) => {
+    await updateControls(meeting.code, localParticipant.id, {
+      action,
+      target_participant_id: participantId,
+    });
+    await refreshWaitingParticipants();
+  }, [localParticipant.id, meeting.code, refreshWaitingParticipants]);
 
   const isInitialConnecting = !hasConnectedOnce && !isConnected;
 
@@ -364,6 +389,7 @@ export function MeetingRoom({
           <ParticipantsSidebar
             meetingCode={meeting.code}
             participants={displayParticipants}
+            waitingParticipants={waitingParticipants}
             localParticipantId={localParticipant.id}
             isLocalHost={localParticipant.is_host}
             onClose={() => setIsParticipantsOpen(false)}
@@ -371,6 +397,8 @@ export function MeetingRoom({
             onAskUnmute={handleHostAskUnmute}
             onRemoveParticipant={handleHostRemoveParticipant}
             onMuteAll={handleHostMuteAll}
+            onAdmitParticipant={(participantId) => void handleWaitingRoomAction("admit", participantId)}
+            onDenyParticipant={(participantId) => void handleWaitingRoomAction("deny", participantId)}
           />
         )}
       </div>
@@ -381,7 +409,7 @@ export function MeetingRoom({
         isCameraOff={media.isCameraOff}
         isScreenSharing={media.isScreenSharing}
         isParticipantsOpen={isParticipantsOpen}
-        participantCount={displayParticipants.length}
+        participantCount={displayParticipants.length + (localParticipant.is_host ? waitingParticipants.length : 0)}
         isHost={localParticipant.is_host}
         isVisible={effectiveControlsVisible}
         disabled={isInitialConnecting}

@@ -43,6 +43,7 @@ def get_active_participants(db: Session, meeting_id: str) -> list[Participant]:
             Participant.meeting_id == meeting_id,
             Participant.left_at.is_(None),
             Participant.is_removed.is_(False),
+            Participant.is_waiting.is_(False),
         )
         .order_by(Participant.joined_at.asc())
         .all()

@@ -19,6 +19,7 @@ class Participant(Base):
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="participant")
     is_muted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_video_on: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_waiting: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_removed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)

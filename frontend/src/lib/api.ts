@@ -6,6 +6,7 @@ import type {
   Meeting,
   MeetingStatus,
   Participant,
+  WaitingRoomStatus,
 } from "@/types/meeting";
 
 export const API_BASE_URL =
@@ -54,6 +55,7 @@ export interface RawParticipant {
   is_camera_off?: boolean;
   is_video_on?: boolean;
   is_screen_sharing?: boolean;
+  is_waiting?: boolean;
   joined_at?: string;
 }
 
@@ -112,6 +114,7 @@ export function normalizeParticipant(
           ? !r.is_video_on
           : false,
     is_screen_sharing: Boolean(r.is_screen_sharing),
+    is_waiting: Boolean(r.is_waiting),
     joined_at: r.joined_at,
   };
 }
@@ -221,6 +224,7 @@ export async function joinMeeting(
       is_host: payload.is_host ?? false,
       ...(payload.host_token ? { host_token: payload.host_token } : {}),
       ...(payload.passcode ? { passcode: payload.passcode } : {}),
+      ...(payload.participant_id ? { participant_id: payload.participant_id } : {}),
       is_muted: payload.is_muted ?? false,
       is_video_on: !(payload.is_camera_off ?? false),
     }),
@@ -246,6 +250,28 @@ export async function joinMeeting(
     livekit_url: data.livekit_url ?? null,
     livekit_token: data.livekit_token ?? null,
   };
+}
+
+export async function getWaitingRoom(
+  code: string,
+  participantId: string
+): Promise<Participant[]> {
+  const data = await request<RawParticipant[]>(
+    `/api/meetings/${encodeURIComponent(code)}/waiting-room`,
+    { headers: { "X-Participant-Id": participantId } }
+  );
+  return data.map(normalizeParticipant);
+}
+
+export async function getWaitingRoomStatus(
+  code: string,
+  participantId: string
+): Promise<WaitingRoomStatus> {
+  const data = await request<{ status: WaitingRoomStatus }>(
+    `/api/meetings/${encodeURIComponent(code)}/waiting-room/status`,
+    { headers: { "X-Participant-Id": participantId } }
+  );
+  return data.status;
 }
 
 export function leaveMeeting(code: string, participantId: string): Promise<void> {

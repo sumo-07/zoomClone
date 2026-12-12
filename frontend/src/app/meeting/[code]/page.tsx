@@ -2,15 +2,17 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { MeetingRoom } from "@/components/meeting/MeetingRoom";
 import { PreJoinScreen } from "@/components/meeting/PreJoinScreen";
+import { WaitingRoomScreen } from "@/components/meeting/WaitingRoomScreen";
 import { useMediaStream } from "@/hooks/useMediaStream";
-import { getMeeting, joinMeeting } from "@/lib/api";
-import type { Meeting, Participant } from "@/types/meeting";
+import { getMeeting, getWaitingRoomStatus, joinMeeting, leaveMeeting } from "@/lib/api";
+import type { Meeting, Participant, WaitingRoomStatus } from "@/types/meeting";
 import styles from "./page.module.css";
 
 export default function MeetingPage() {
+  const router = useRouter();
   const params = useParams<{ code: string }>();
   const searchParams = useSearchParams();
 
@@ -32,6 +34,14 @@ export default function MeetingPage() {
     livekitUrl: string | null;
     livekitToken: string | null;
   } | null>(null);
+  const [waitingState, setWaitingState] = useState<{
+    participantId: string;
+    displayName: string;
+    passcode: string;
+    isMuted: boolean;
+    isCameraOff: boolean;
+  } | null>(null);
+  const [waitingStatus, setWaitingStatus] = useState<WaitingRoomStatus>("waiting");
 
   const media = useMediaStream({ autoStart: false });
 
@@ -102,13 +112,24 @@ export default function MeetingPage() {
         is_muted: isMuted,
         is_camera_off: isCameraOff,
       });
-      setJoinedState({
-        meeting: res.meeting,
-        participant: res.participant,
-        participants: res.participants ?? [res.participant],
-        livekitUrl: res.livekit_url ?? null,
-        livekitToken: res.livekit_token ?? null,
-      });
+      if (res.participant.is_waiting) {
+        setWaitingState({
+          participantId: res.participant.id,
+          displayName: res.participant.name,
+          passcode,
+          isMuted,
+          isCameraOff,
+        });
+        setWaitingStatus("waiting");
+      } else {
+        setJoinedState({
+          meeting: res.meeting,
+          participant: res.participant,
+          participants: res.participants ?? [res.participant],
+          livekitUrl: res.livekit_url ?? null,
+          livekitToken: res.livekit_token ?? null,
+        });
+      }
     } catch (err) {
       setJoinError(
         err instanceof Error ? err.message : "Unable to join this meeting."
@@ -117,6 +138,54 @@ export default function MeetingPage() {
       setIsJoining(false);
     }
   };
+
+  useEffect(() => {
+    if (!waitingState) return;
+    let cancelled = false;
+    let retryTimer: number | undefined;
+
+    const checkStatus = async () => {
+      try {
+        const status = await getWaitingRoomStatus(meetingCode, waitingState.participantId);
+        if (cancelled) return;
+        setWaitingStatus(status);
+        if (status === "admitted") {
+          setIsJoining(true);
+          const res = await joinMeeting(meetingCode, {
+            name: waitingState.displayName,
+            participant_id: waitingState.participantId,
+            passcode: waitingState.passcode,
+            is_muted: waitingState.isMuted,
+            is_camera_off: waitingState.isCameraOff,
+          });
+          if (!cancelled) {
+            setJoinedState({
+              meeting: res.meeting,
+              participant: res.participant,
+              participants: res.participants ?? [res.participant],
+              livekitUrl: res.livekit_url ?? null,
+              livekitToken: res.livekit_token ?? null,
+            });
+            setWaitingState(null);
+          }
+          setIsJoining(false);
+          return;
+        }
+        if (status === "waiting") retryTimer = window.setTimeout(checkStatus, 2000);
+      } catch {
+        if (!cancelled) {
+          setIsJoining(false);
+          retryTimer = window.setTimeout(checkStatus, 3000);
+        }
+      }
+    };
+
+    void checkStatus();
+    return () => {
+      cancelled = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    };
+  }, [meetingCode, waitingState]);
 
   if (loadingMeeting) {
     return (
@@ -168,6 +237,23 @@ export default function MeetingPage() {
         livekitUrl={joinedState.livekitUrl}
         livekitToken={joinedState.livekitToken}
         media={media}
+      />
+    );
+  }
+
+  if (waitingState) {
+    return (
+      <WaitingRoomScreen
+        meeting={meeting ?? { id: "", code: meetingCode, title: "Meeting", status: "scheduled" }}
+        displayName={waitingState.displayName}
+        status={waitingStatus}
+        onLeave={() => {
+          if (waitingStatus === "waiting") {
+            void leaveMeeting(meetingCode, waitingState.participantId);
+          }
+          media.stopAllTracks();
+          router.push("/");
+        }}
       />
     );
   }

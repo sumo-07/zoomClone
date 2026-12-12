@@ -43,6 +43,13 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
                 conn.exec_driver_sql(
                     f"ALTER TABLE meetings ADD COLUMN {name} {definition}"
                 )
+        participant_cols = [
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(participants)").fetchall()
+        ]
+        if participant_cols and "is_waiting" not in participant_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE participants ADD COLUMN is_waiting BOOLEAN NOT NULL DEFAULT 0"
+            )
 
 
 def get_db() -> Generator[Session, None, None]:

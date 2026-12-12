@@ -32,6 +32,7 @@ async def meeting_websocket(
                 Participant.meeting_id == meeting.id if meeting else False,
                 Participant.left_at.is_(None),
                 Participant.is_removed.is_(False),
+                Participant.is_waiting.is_(False),
             )
             .first()
             if meeting
