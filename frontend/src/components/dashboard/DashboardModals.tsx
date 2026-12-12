@@ -314,11 +314,7 @@ export function ScheduleMeetingModal({
             </div>
           </div>
 
-          <div className={styles.row2}>
-            <div className="formGroup">
-              <label htmlFor="schedule-timezone" className="formLabel">Time zone</label>
-              <input id="schedule-timezone" className="formInput" value={timezoneName} readOnly />
-            </div>
+          <div className={recurrence !== "never" ? styles.row2 : undefined}>
             <div className="formGroup">
               <label htmlFor="schedule-repeat" className="formLabel">Repeat</label>
               <select
@@ -337,38 +333,38 @@ export function ScheduleMeetingModal({
                 <option value="never">Never</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
               </select>
             </div>
-          </div>
 
-          {recurrence !== "never" && (
-            <div className="formGroup">
-              <label htmlFor="schedule-repeat-count" className="formLabel">Occurrences</label>
-              <select
-                id="schedule-repeat-count"
-                className="formInput"
-                value={recurrenceCount}
-                onChange={(e) => {
-                  setRecurrenceCount(Number(e.target.value));
-                  setHasCustomRecurrenceCount(true);
-                }}
-              >
-                {recurrenceCountOptions.map((count) => {
-                  const isDefault = count === defaultRecurrenceCount;
-                  const suffix = isDefault
-                    ? recurrence === "monthly"
-                      ? validStartDate.getMonth() === 11
-                        ? " (12 months)"
-                        : " (rest of year)"
-                      : " (rest of month)"
-                    : "";
-                  return (
-                    <option key={count} value={count}>
-                      {count} meetings{suffix}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-          )}
+            {recurrence !== "never" && (
+              <div className="formGroup">
+                <label htmlFor="schedule-repeat-count" className="formLabel">Occurrences</label>
+                <select
+                  id="schedule-repeat-count"
+                  className="formInput"
+                  value={recurrenceCount}
+                  onChange={(e) => {
+                    setRecurrenceCount(Number(e.target.value));
+                    setHasCustomRecurrenceCount(true);
+                  }}
+                >
+                  {recurrenceCountOptions.map((count) => {
+                    const isDefault = count === defaultRecurrenceCount;
+                    const suffix = isDefault
+                      ? recurrence === "monthly"
+                        ? validStartDate.getMonth() === 11
+                          ? " (12 months)"
+                          : " (rest of year)"
+                        : " (rest of month)"
+                      : "";
+                    return (
+                      <option key={count} value={count}>
+                        {count} meetings{suffix}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+          </div>
 
           <div className="formGroup">
             <label htmlFor="schedule-invitees" className="formLabel">Invitees</label>
