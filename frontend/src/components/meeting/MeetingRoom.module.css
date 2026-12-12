@@ -275,18 +275,21 @@
 
 .pipExitBtn {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 22px;
-  height: 22px;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
   border-radius: 6px;
   background-color: rgba(0, 0, 0, 0.56);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
   z-index: 3;
-  transition: background-color var(--transition-fast);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast), background-color var(--transition-fast);
 }
 
 .pipExitBtn:hover {
@@ -306,6 +309,8 @@
   gap: 3px;
   max-width: 110px;
   z-index: 2;
+  opacity: 1;
+  transition: opacity var(--transition-fast);
 }
 
 .pipMuteIcon {
@@ -325,13 +330,30 @@
 .pipControlsBar {
   position: absolute;
   left: 50%;
-  bottom: 4px;
+  bottom: 6px;
   transform: translateX(-50%);
-  height: 42px;
+  height: 40px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast);
+}
+
+.pipRoot:hover .pipExitBtn,
+.pipRoot:focus-within .pipExitBtn,
+.pipRoot:hover .pipControlsBar,
+.pipRoot:focus-within .pipControlsBar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pipRoot:hover .pipNamePill,
+.pipRoot:focus-within .pipNamePill {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .pipControlBtn {
@@ -344,6 +366,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
   transition: background-color var(--transition-fast);
 }
 

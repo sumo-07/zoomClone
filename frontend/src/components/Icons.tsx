@@ -532,6 +532,18 @@ export function ExitFullscreenIcon({ size = 16, className }: IconProps) {
   );
 }
 
+export function ExitMinimizeIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M4.5 4h11A2.5 2.5 0 0 1 18 6.5V9h-6.5A2.5 2.5 0 0 0 9 11.5V16H4.5A2.5 2.5 0 0 1 2 13.5v-7A2.5 2.5 0 0 1 4.5 4Z"
+        fill="currentColor"
+      />
+      <rect x="10.5" y="10.5" width="8" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 export function HostToolsIcon({ size = 20, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">

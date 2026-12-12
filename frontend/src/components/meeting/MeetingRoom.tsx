@@ -14,7 +14,7 @@ import { FloatingReactions } from "./FloatingReactions";
 import { VideoGrid } from "./VideoGrid";
 import {
   CloseIcon,
-  FullscreenIcon,
+  ExitMinimizeIcon,
   MicOffIcon,
   MicOnIcon,
   VideoOffIcon,
@@ -761,7 +761,7 @@ export function MeetingRoom({
           aria-label="Exit Minimize"
           title="Exit Minimize"
         >
-          <FullscreenIcon size={13} />
+          <ExitMinimizeIcon size={15} />
         </button>
 
         <div className={styles.pipNamePill}>

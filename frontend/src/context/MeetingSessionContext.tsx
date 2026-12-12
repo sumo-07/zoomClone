@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { type RailSection } from "@/components/dashboard/SideRail";
 import { MeetingRoom } from "@/components/meeting/MeetingRoom";
@@ -60,7 +60,18 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
 
   const [activeSession, setActiveSession] = useState<ActiveMeetingSession | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [isPipDragged, setIsPipDragged] = useState(false);
+  const [isDraggingPip, setIsDraggingPip] = useState(false);
   const [pendingWaiting, setPendingWaiting] = useState<PendingWaitingSession | null>(null);
+  const meetingContainerRef = useRef<HTMLDivElement | null>(null);
+  const pipDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origLeft: number;
+    origTop: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const activeMeetingCode = activeSession?.meeting.code ?? null;
 
   useEffect(() => {
@@ -121,6 +132,88 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
     router.push(`/meeting/${encodeURIComponent(code)}`);
   }, [activeSession, media.isCameraOff, media.isMuted, router]);
 
+  // Reset PiP drag position whenever returning to full meeting view or ending session.
+  useEffect(() => {
+    if (!isMinimized) {
+      setIsPipDragged(false);
+      setIsDraggingPip(false);
+      pipDragRef.current = null;
+      const el = meetingContainerRef.current;
+      if (el) {
+        el.style.removeProperty("--pip-left");
+        el.style.removeProperty("--pip-top");
+      }
+    }
+  }, [isMinimized]);
+
+  useEffect(() => {
+    if (!isDraggingPip) return;
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      const drag = pipDragRef.current;
+      const el = meetingContainerRef.current;
+      if (!drag || !el) return;
+
+      const margin = 8;
+      const maxLeft = Math.max(margin, window.innerWidth - drag.width - margin);
+      const maxTop = Math.max(margin, window.innerHeight - drag.height - margin);
+      const nextLeft = Math.min(Math.max(margin, drag.origLeft + (ev.clientX - drag.startX)), maxLeft);
+      const nextTop = Math.min(Math.max(margin, drag.origTop + (ev.clientY - drag.startY)), maxTop);
+
+      el.style.setProperty("--pip-left", `${Math.round(nextLeft)}px`);
+      el.style.setProperty("--pip-top", `${Math.round(nextTop)}px`);
+      setIsPipDragged(true);
+    };
+
+    const handlePointerUp = () => {
+      setIsDraggingPip(false);
+      pipDragRef.current = null;
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+    };
+  }, [isDraggingPip]);
+
+  const handlePipPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isMinimized) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if ((e.target as HTMLElement).closest("button")) return;
+
+      const el = meetingContainerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+
+      e.preventDefault();
+      pipDragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origLeft: rect.left,
+        origTop: rect.top,
+        width: rect.width,
+        height: rect.height,
+      };
+      setIsDraggingPip(true);
+    },
+    [isMinimized]
+  );
+
+  const meetingContainerClass = isMinimized
+    ? [
+        styles.meetingContainerMinimized,
+        isPipDragged ? styles.meetingContainerDragged : "",
+        isDraggingPip ? styles.meetingContainerDragging : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : styles.meetingContainerEmbedded;
+
   return (
     <MeetingSessionContext.Provider
       value={{
@@ -146,9 +239,9 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
 
       {activeSession && (
         <div
-          className={
-            isMinimized ? styles.meetingContainerMinimized : styles.meetingContainerEmbedded
-          }
+          ref={meetingContainerRef}
+          className={meetingContainerClass}
+          onPointerDown={isMinimized ? handlePipPointerDown : undefined}
         >
           <MeetingRoom
             key={`${activeSession.meeting.code}:${activeSession.participant.id}`}
