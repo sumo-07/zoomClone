@@ -20,13 +20,14 @@ import {
   formatMeetingCode,
   formatMeetingTimeRange,
   getMeetingDate,
+  isMeetingExpired,
   isSameDay,
   toDateKey,
 } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./MeetingList.module.css";
 
-export type MeetingListTab = "upcoming" | "recent";
+export type MeetingListTab = "upcoming" | "recent" | "expired";
 
 interface MeetingListProps {
   activeTab: MeetingListTab;
@@ -58,9 +59,6 @@ export function MeetingList({
   const [filterByDate, setFilterByDate] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const [hostedByYouOnly, setHostedByYouOnly] = useState(false);
-  const [withRecordingsOnly, setWithRecordingsOnly] = useState(false);
-  const [withSummaryOnly, setWithSummaryOnly] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [nowMs, setNowMs] = useState(0);
 
@@ -114,8 +112,27 @@ export function MeetingList({
     return keys;
   }, [upcomingMeetings, recentMeetings, selectedDate]);
 
+  const expiredMeetings = useMemo(() => {
+    const refMs = nowMs || Date.now();
+    const seen = new Set<string>();
+    const result: Meeting[] = [];
+    for (const m of [...upcomingMeetings, ...recentMeetings]) {
+      const key = m.id || m.code;
+      if (seen.has(key)) continue;
+      if (isMeetingExpired(m, refMs)) {
+        seen.add(key);
+        result.push(m);
+      }
+    }
+    return result;
+  }, [upcomingMeetings, recentMeetings, nowMs]);
+
   const tabMeetings =
-    activeTab === "upcoming" ? upcomingMeetings : recentMeetings;
+    activeTab === "upcoming"
+      ? upcomingMeetings
+      : activeTab === "expired"
+        ? expiredMeetings
+        : recentMeetings;
 
   const meetings = useMemo(() => {
     const baseList =
@@ -123,28 +140,12 @@ export function MeetingList({
         ? expandMeetingsForDateRange(tabMeetings, selectedDate, selectedDate)
         : tabMeetings;
 
+    if (!filterByDate) return baseList;
     return baseList.filter((m) => {
-      if (filterByDate) {
-        const d = getMeetingDate(m);
-        if (!d || !isSameDay(d, selectedDate)) return false;
-      }
-      if (hostedByYouOnly) {
-        const host = (m.host_name ?? "Alex Morgan").toLowerCase();
-        if (!host.includes("alex")) return false;
-      }
-      if (withRecordingsOnly && m.status !== "ended") return false;
-      if (withSummaryOnly && m.status !== "ended") return false;
-      return true;
+      const d = getMeetingDate(m);
+      return Boolean(d && isSameDay(d, selectedDate));
     });
-  }, [
-    activeTab,
-    tabMeetings,
-    filterByDate,
-    selectedDate,
-    hostedByYouOnly,
-    withRecordingsOnly,
-    withSummaryOnly,
-  ]);
+  }, [activeTab, tabMeetings, filterByDate, selectedDate]);
 
   const dateLabel = mounted ? formatDateHeaderLabel(selectedDate) : "Today";
   const isTodaySelected = mounted && isSameDay(selectedDate, new Date());
@@ -188,7 +189,9 @@ export function MeetingList({
         ? `No ${activeTab} meetings on ${dateLabel}.`
         : activeTab === "upcoming"
           ? "No upcoming meetings scheduled."
-          : "No recent meetings yet.";
+          : activeTab === "expired"
+            ? "No expired meetings."
+            : "No recent meetings yet.";
 
   return (
     <section className={styles.card} aria-label="Today's agenda">
@@ -301,39 +304,18 @@ export function MeetingList({
                 <span>Recent</span>
                 {activeTab === "recent" && <CheckIcon size={14} className={styles.menuCheck} />}
               </button>
-
-              <div className={styles.moreDivider} />
-              <div className={styles.moreSectionLabel}>Filter</div>
-
               <button
                 type="button"
-                role="menuitemcheckbox"
-                aria-checked={hostedByYouOnly}
+                role="menuitemradio"
+                aria-checked={activeTab === "expired"}
                 className={styles.moreMenuItem}
-                onClick={() => setHostedByYouOnly((prev) => !prev)}
+                onClick={() => {
+                  onTabChange("expired");
+                  setShowMoreMenu(false);
+                }}
               >
-                <span>Hosted by you</span>
-                {hostedByYouOnly && <CheckIcon size={14} className={styles.menuCheck} />}
-              </button>
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={withRecordingsOnly}
-                className={styles.moreMenuItem}
-                onClick={() => setWithRecordingsOnly((prev) => !prev)}
-              >
-                <span>With cloud recordings</span>
-                {withRecordingsOnly && <CheckIcon size={14} className={styles.menuCheck} />}
-              </button>
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={withSummaryOnly}
-                className={styles.moreMenuItem}
-                onClick={() => setWithSummaryOnly((prev) => !prev)}
-              >
-                <span>With meeting summary</span>
-                {withSummaryOnly && <CheckIcon size={14} className={styles.menuCheck} />}
+                <span>Expired</span>
+                {activeTab === "expired" && <CheckIcon size={14} className={styles.menuCheck} />}
               </button>
 
               <div className={styles.moreDivider} />

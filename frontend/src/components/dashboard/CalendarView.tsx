@@ -23,6 +23,7 @@ import {
   expandMeetingsForDateRange,
   getInitials,
   getMeetingDate,
+  isMeetingExpired,
   isSameDay,
   toDateKey,
 } from "@/lib/meeting";
@@ -140,9 +141,7 @@ export function CalendarView({
   const [showViewMenu, setShowViewMenu] = useState(false);
 
   // Filter toggles
-  const [hostedByYouOnly, setHostedByYouOnly] = useState(false);
-  const [withRecordingsOnly, setWithRecordingsOnly] = useState(false);
-  const [withSummaryOnly, setWithSummaryOnly] = useState(false);
+  const [showExpiredMeetings, setShowExpiredMeetings] = useState(false);
   const [showInstantMeetings, setShowInstantMeetings] = useState(true);
 
   const scrollBodyRef = useRef<HTMLDivElement>(null);
@@ -211,23 +210,18 @@ export function CalendarView({
 
   const filteredMeetings = useMemo(() => {
     if (!showAlexCalendar) return [];
+    const currentMs = now.getTime();
     return meetings.filter((m) => {
-      if (hostedByYouOnly) {
-        const host = (m.host_name ?? "Alex Morgan").toLowerCase();
-        if (!host.includes("alex")) return false;
-      }
-      if (withRecordingsOnly && m.status !== "ended") return false;
-      if (withSummaryOnly && m.status !== "ended") return false;
+      if (!showExpiredMeetings && isMeetingExpired(m, currentMs)) return false;
       if (!showInstantMeetings && !m.scheduled_at) return false;
       return true;
     });
   }, [
     meetings,
     showAlexCalendar,
-    hostedByYouOnly,
-    withRecordingsOnly,
-    withSummaryOnly,
+    showExpiredMeetings,
     showInstantMeetings,
+    now,
   ]);
 
   const markedDates = useMemo(() => {
@@ -487,32 +481,12 @@ export function CalendarView({
                   <button
                     type="button"
                     role="menuitemcheckbox"
-                    aria-checked={hostedByYouOnly}
+                    aria-checked={showExpiredMeetings}
                     className={styles.dropdownItem}
-                    onClick={() => setHostedByYouOnly((p) => !p)}
+                    onClick={() => setShowExpiredMeetings((p) => !p)}
                   >
-                    <span>Hosted by you</span>
-                    {hostedByYouOnly && <CheckIcon size={14} className={styles.menuCheck} />}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={withRecordingsOnly}
-                    className={styles.dropdownItem}
-                    onClick={() => setWithRecordingsOnly((p) => !p)}
-                  >
-                    <span>With cloud recordings</span>
-                    {withRecordingsOnly && <CheckIcon size={14} className={styles.menuCheck} />}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={withSummaryOnly}
-                    className={styles.dropdownItem}
-                    onClick={() => setWithSummaryOnly((p) => !p)}
-                  >
-                    <span>With meeting summary</span>
-                    {withSummaryOnly && <CheckIcon size={14} className={styles.menuCheck} />}
+                    <span>Expired meetings</span>
+                    {showExpiredMeetings && <CheckIcon size={14} className={styles.menuCheck} />}
                   </button>
                   <button
                     type="button"

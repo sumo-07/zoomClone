@@ -254,11 +254,6 @@ export default function DashboardPage() {
     [filteredMeetings]
   );
 
-  const calendarMeetings = useMemo(
-    () => filteredMeetings.filter((meeting) => meeting.status !== "ended"),
-    [filteredMeetings]
-  );
-
   if (entryLoading) return <div className={styles.page} aria-busy="true" />;
   if (showEntry) return <WelcomeScreen onDefault={handleDefault} onSignIn={handleSignIn} onSignUp={handleSignUp} />;
 
@@ -398,7 +393,7 @@ export default function DashboardPage() {
 
             {activeSection === "calendar" && (
               <CalendarView
-                meetings={calendarMeetings}
+                meetings={filteredMeetings}
                 profileName={profileName}
                 isLoading={isLoading}
                 onRefresh={fetchMeetings}
