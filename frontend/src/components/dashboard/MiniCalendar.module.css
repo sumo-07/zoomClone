@@ -33,11 +33,18 @@
   color: #131619;
 }
 
+.titleGroup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
 .titleBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 8px;
+  padding: 3px 6px;
   border-radius: 6px;
   font-size: 13px;
   font-weight: 700;

@@ -94,10 +94,10 @@ export function MiniCalendar({
     [decadeStart]
   );
 
-  const monthLabel = viewMonth.toLocaleDateString([], {
+  const monthName = viewMonth.toLocaleDateString([], {
     month: "long",
-    year: "numeric",
   });
+  const monthLabel = `${monthName} ${viewYear}`;
 
   const shiftMonth = (deltaMonths: number) => {
     setViewMonth(
@@ -132,14 +132,24 @@ export function MiniCalendar({
         </div>
 
         {mode === "days" && (
-          <button
-            type="button"
-            className={styles.titleBtn}
-            onClick={() => setMode("months")}
-            aria-label={`Select month, currently ${monthLabel}`}
-          >
-            {monthLabel}
-          </button>
+          <div className={styles.titleGroup}>
+            <button
+              type="button"
+              className={styles.titleBtn}
+              onClick={() => setMode("months")}
+              aria-label={`Select month, currently ${monthName}`}
+            >
+              {monthName}
+            </button>
+            <button
+              type="button"
+              className={styles.titleBtn}
+              onClick={() => setMode("years")}
+              aria-label={`Select year, currently ${viewYear}`}
+            >
+              {viewYear}
+            </button>
+          </div>
         )}
 
         {mode === "months" && (
