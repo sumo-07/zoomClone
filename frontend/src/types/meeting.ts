@@ -83,10 +83,12 @@ export type WSMessageType =
 export interface WSMessage {
   type: WSMessageType;
   from?: string;
+  from_id?: string;
   to?: string;
+  target_id?: string;
   participant_id?: string;
-  participant?: Participant;
-  peers?: Participant[];
+  participant?: Participant | Record<string, unknown>;
+  peers?: Array<string | Participant | Record<string, unknown>>;
   sdp?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit;
   reason?: string;

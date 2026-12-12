@@ -25,15 +25,16 @@ interface RawMeeting {
   participant_count?: number;
 }
 
-interface RawParticipant {
-  id: string;
+export interface RawParticipant {
+  id?: string;
+  participant_id?: string;
   meeting_code?: string;
   meeting_id?: string;
   name?: string;
   display_name?: string;
   is_host?: boolean;
   role?: string;
-  is_muted: boolean;
+  is_muted?: boolean;
   is_camera_off?: boolean;
   is_video_on?: boolean;
   is_screen_sharing?: boolean;
@@ -61,17 +62,25 @@ function normalizeMeeting(raw: RawMeeting): Meeting {
   };
 }
 
-function normalizeParticipant(raw: RawParticipant): Participant {
+export function normalizeParticipant(
+  raw: RawParticipant | Record<string, unknown>
+): Participant {
+  const r = raw as RawParticipant;
+  const role = r.role ?? "participant";
   return {
-    id: raw.id,
-    meeting_code: raw.meeting_code,
-    name: raw.name ?? raw.display_name ?? "Guest",
-    is_host: raw.is_host ?? raw.role === "host",
-    is_muted: raw.is_muted,
+    id: String(r.id ?? r.participant_id ?? ""),
+    meeting_code: r.meeting_code,
+    name: r.name ?? r.display_name ?? "Guest",
+    is_host: r.is_host !== undefined ? Boolean(r.is_host) : role === "host",
+    is_muted: Boolean(r.is_muted),
     is_camera_off:
-      raw.is_camera_off ?? (raw.is_video_on !== undefined ? !raw.is_video_on : false),
-    is_screen_sharing: raw.is_screen_sharing,
-    joined_at: raw.joined_at,
+      r.is_camera_off !== undefined
+        ? Boolean(r.is_camera_off)
+        : r.is_video_on !== undefined
+          ? !r.is_video_on
+          : false,
+    is_screen_sharing: Boolean(r.is_screen_sharing),
+    joined_at: r.joined_at,
   };
 }
 
@@ -173,13 +182,14 @@ export async function joinMeeting(
   const participants = (data.participants ?? []).map(normalizeParticipant);
   const participant = data.participant
     ? normalizeParticipant(data.participant)
-    : participants.find((p) => p.id === data.participant_id) ?? {
+    : participants.find((p) => p.id === data.participant_id) ??
+      normalizeParticipant({
         id: data.participant_id ?? "",
         name: payload.name,
-        is_host: data.role === "host",
+        role: data.role ?? "participant",
         is_muted: payload.is_muted ?? false,
         is_camera_off: payload.is_camera_off ?? false,
-      };
+      });
 
   return {
     meeting,

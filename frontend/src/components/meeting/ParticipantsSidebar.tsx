@@ -51,13 +51,14 @@ export function ParticipantsSidebar({
       </div>
 
       <div className={styles.list}>
-        {participants.map((p) => {
+        {participants.map((p, idx) => {
+          const key = p.id || `participant-${idx}`;
           const isSelf = p.id === localParticipantId;
           const showHostActions = isLocalHost && !isSelf;
           const menuOpen = openMenuId === p.id;
 
           return (
-            <div key={p.id} className={styles.row}>
+            <div key={key} className={styles.row}>
               <div className={styles.userInfo}>
                 <span className={styles.avatar}>{getInitials(p.name)}</span>
                 <div className={styles.nameBlock}>

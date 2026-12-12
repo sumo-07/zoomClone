@@ -30,12 +30,13 @@ export function VideoGrid({
 
   return (
     <div className={`${styles.grid} ${gridClass}`}>
-      {participants.map((p) => {
+      {participants.map((p, idx) => {
+        const key = p.id || `participant-${idx}`;
         const isLocal = p.id === localParticipantId;
         const stream = isLocal ? localStream : remoteStreams[p.id] ?? null;
         return (
           <VideoTile
-            key={p.id}
+            key={key}
             participant={p}
             stream={stream}
             isLocal={isLocal}

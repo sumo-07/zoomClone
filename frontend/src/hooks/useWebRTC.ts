@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE_URL } from "@/lib/api";
+import { API_BASE_URL, normalizeParticipant } from "@/lib/api";
 import type { Participant, WSMessage } from "@/types/meeting";
 
 export interface UseWebRTCOptions {
@@ -95,7 +95,7 @@ export function useWebRTC({
   }, [localStream]);
 
   const setInitialParticipants = useCallback((list: Participant[]) => {
-    setParticipants(list);
+    setParticipants(list.map((p) => normalizeParticipant(p)));
   }, []);
 
   const sendWS = useCallback((msg: Partial<WSMessage>) => {
@@ -155,7 +155,7 @@ export function useWebRTC({
         if (event.candidate) {
           sendWS({
             type: "ice-candidate",
-            to: peerId,
+            target_id: peerId,
             candidate: event.candidate.toJSON(),
           });
         }
@@ -211,7 +211,7 @@ export function useWebRTC({
         await pc.setLocalDescription(offer);
         sendWS({
           type: "offer",
-          to: peerId,
+          target_id: peerId,
           sdp: pc.localDescription ?? offer,
         });
       } catch {
@@ -305,36 +305,64 @@ export function useWebRTC({
             break;
           }
           case "peers": {
-            const list = msg.peers ?? [];
+            const rawPeers = msg.peers ?? [];
+            const peerIds: string[] = [];
+            const normalizedPeers: Participant[] = [];
+
+            for (const item of rawPeers) {
+              if (typeof item === "string") {
+                if (item) peerIds.push(item);
+              } else if (item && typeof item === "object") {
+                const normalized = normalizeParticipant(item);
+                if (normalized.id) {
+                  peerIds.push(normalized.id);
+                  normalizedPeers.push(normalized);
+                }
+              }
+            }
+
             setParticipants((prev) => {
               // Merge self + existing peers
               const byId = new Map<string, Participant>();
-              prev.forEach((p) => byId.set(p.id, p));
-              list.forEach((p) => byId.set(p.id, p));
+              prev.forEach((p) => {
+                if (p.id) byId.set(p.id, p);
+              });
+              normalizedPeers.forEach((p) => {
+                byId.set(p.id, { ...byId.get(p.id), ...p });
+              });
+              for (const id of peerIds) {
+                if (!byId.has(id)) {
+                  byId.set(id, normalizeParticipant({ id }));
+                }
+              }
               return Array.from(byId.values());
             });
             // Newly joined peer initiates offers to existing peers
-            for (const peer of list) {
-              if (peer.id !== participantId) {
-                await createAndSendOffer(peer.id);
+            for (const peerId of peerIds) {
+              if (peerId !== participantId) {
+                await createAndSendOffer(peerId);
               }
             }
             break;
           }
           case "peer-joined": {
-            const joined = msg.participant;
-            if (joined) {
-              setParticipants((prev) => {
-                const exists = prev.some((p) => p.id === joined.id);
-                return exists
-                  ? prev.map((p) => (p.id === joined.id ? joined : p))
-                  : [...prev, joined];
-              });
+            const rawJoined =
+              msg.participant ?? (msg.participant_id ? { id: msg.participant_id } : null);
+            if (rawJoined) {
+              const joined = normalizeParticipant(rawJoined);
+              if (joined.id) {
+                setParticipants((prev) => {
+                  const exists = prev.some((p) => p.id === joined.id);
+                  return exists
+                    ? prev.map((p) => (p.id === joined.id ? { ...p, ...joined } : p))
+                    : [...prev, joined];
+                });
+              }
             }
             break;
           }
           case "peer-left": {
-            const leftId = msg.participant_id ?? msg.from;
+            const leftId = msg.participant_id ?? msg.from_id ?? msg.from;
             if (leftId) {
               closePeerConnection(leftId);
               setParticipants((prev) => prev.filter((p) => p.id !== leftId));
@@ -342,7 +370,7 @@ export function useWebRTC({
             break;
           }
           case "offer": {
-            const fromId = msg.from;
+            const fromId = msg.from_id ?? msg.from;
             if (!fromId || !msg.sdp) break;
             const pc = getOrCreatePeerConnection(fromId);
             try {
@@ -352,7 +380,7 @@ export function useWebRTC({
               await pc.setLocalDescription(answer);
               sendWS({
                 type: "answer",
-                to: fromId,
+                target_id: fromId,
                 sdp: pc.localDescription ?? answer,
               });
             } catch {
@@ -361,7 +389,7 @@ export function useWebRTC({
             break;
           }
           case "answer": {
-            const fromId = msg.from;
+            const fromId = msg.from_id ?? msg.from;
             if (!fromId || !msg.sdp) break;
             const pc = peersRef.current.get(fromId);
             if (pc && pc.signalingState !== "closed") {
@@ -375,7 +403,7 @@ export function useWebRTC({
             break;
           }
           case "ice-candidate": {
-            const fromId = msg.from;
+            const fromId = msg.from_id ?? msg.from;
             if (!fromId || !msg.candidate) break;
             const pc = peersRef.current.get(fromId);
             if (pc && pc.remoteDescription) {
@@ -392,14 +420,16 @@ export function useWebRTC({
             break;
           }
           case "participant-updated": {
-            const updated = msg.participant;
-            if (updated) {
-              setParticipants((prev) => {
-                const exists = prev.some((p) => p.id === updated.id);
-                return exists
-                  ? prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
-                  : [...prev, updated];
-              });
+            if (msg.participant) {
+              const updated = normalizeParticipant(msg.participant);
+              if (updated.id) {
+                setParticipants((prev) => {
+                  const exists = prev.some((p) => p.id === updated.id);
+                  return exists
+                    ? prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
+                    : [...prev, updated];
+                });
+              }
             }
             break;
           }
