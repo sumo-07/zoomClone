@@ -99,11 +99,10 @@ export function MeetingRoom({
       ];
 
   const handleToggleMic = async () => {
-    const nextMuted = media.toggleMic();
+    media.toggleMic();
     try {
       await updateControls(meeting.code, localParticipant.id, {
-        action: nextMuted ? "mute" : "unmute",
-        is_muted: nextMuted,
+        action: "toggle_mute",
       });
     } catch {
       // Non-fatal; WS sync or next action will reconcile
@@ -111,11 +110,10 @@ export function MeetingRoom({
   };
 
   const handleToggleCamera = async () => {
-    const nextOff = media.toggleCamera();
+    media.toggleCamera();
     try {
       await updateControls(meeting.code, localParticipant.id, {
-        action: nextOff ? "camera_off" : "camera_on",
-        is_camera_off: nextOff,
+        action: "toggle_video",
       });
     } catch {
       // Non-fatal
@@ -127,30 +125,12 @@ export function MeetingRoom({
       media.stopScreenShare((track) => {
         replaceVideoTrack(track);
       });
-      try {
-        await updateControls(meeting.code, localParticipant.id, {
-          action: "screen_share_stop",
-          is_screen_sharing: false,
-        });
-      } catch {
-        // Non-fatal
-      }
       return;
     }
 
-    const started = await media.startScreenShare((track) => {
+    await media.startScreenShare((track) => {
       replaceVideoTrack(track);
     });
-    if (started) {
-      try {
-        await updateControls(meeting.code, localParticipant.id, {
-          action: "screen_share_start",
-          is_screen_sharing: true,
-        });
-      } catch {
-        // Non-fatal
-      }
-    }
   };
 
   const handleAcceptUnmute = async () => {
@@ -158,8 +138,7 @@ export function MeetingRoom({
     media.setMutedState(false);
     try {
       await updateControls(meeting.code, localParticipant.id, {
-        action: "unmute",
-        is_muted: false,
+        action: "toggle_mute",
       });
     } catch {
       // Non-fatal
@@ -169,7 +148,7 @@ export function MeetingRoom({
   const handleHostMuteParticipant = async (targetId: string) => {
     try {
       await updateControls(meeting.code, localParticipant.id, {
-        action: "mute",
+        action: "toggle_mute",
         target_participant_id: targetId,
       });
     } catch {
@@ -226,13 +205,7 @@ export function MeetingRoom({
     try {
       await endMeeting(meeting.code, localParticipant.id);
     } catch {
-      try {
-        await updateControls(meeting.code, localParticipant.id, {
-          action: "end_meeting",
-        });
-      } catch {
-        // Proceed to dashboard
-      }
+      // Proceed to dashboard
     }
     router.push("/");
   };

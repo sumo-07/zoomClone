@@ -129,6 +129,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export function checkHealth(): Promise<{ status: string }> {
+  return request<{ status: string }>("/api/health");
+}
+
 export async function listMeetings(): Promise<Meeting[]> {
   const data = await request<
     | RawMeeting[]
@@ -173,6 +177,7 @@ export async function joinMeeting(
     method: "POST",
     body: JSON.stringify({
       display_name: payload.name,
+      is_host: payload.is_host ?? false,
       is_muted: payload.is_muted ?? false,
       is_video_on: !(payload.is_camera_off ?? false),
     }),
@@ -223,10 +228,5 @@ export function updateControls(
 }
 
 export function endMeeting(code: string, participantId: string): Promise<void> {
-  return request<void>(`/api/meetings/${encodeURIComponent(code)}/end`, {
-    method: "POST",
-    headers: {
-      "X-Participant-Id": participantId,
-    },
-  });
+  return updateControls(code, participantId, { action: "end" });
 }

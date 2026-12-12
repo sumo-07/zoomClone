@@ -34,6 +34,7 @@ export interface CreateMeetingRequest {
 
 export interface JoinMeetingRequest {
   name: string;
+  is_host?: boolean;
   is_muted?: boolean;
   is_camera_off?: boolean;
   participant_id?: string;
@@ -46,23 +47,16 @@ export interface JoinMeetingResponse {
 }
 
 export type ControlAction =
-  | "mute"
-  | "unmute"
+  | "toggle_mute"
+  | "toggle_video"
   | "mute_all"
-  | "ask_unmute"
   | "remove"
-  | "end_meeting"
-  | "camera_off"
-  | "camera_on"
-  | "screen_share_start"
-  | "screen_share_stop";
+  | "end"
+  | "ask_unmute";
 
 export interface ControlPayload {
-  action?: ControlAction;
+  action: ControlAction;
   target_participant_id?: string;
-  is_muted?: boolean;
-  is_camera_off?: boolean;
-  is_screen_sharing?: boolean;
 }
 
 export type WSMessageType =

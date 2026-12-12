@@ -17,6 +17,7 @@ export default function MeetingPage() {
   const rawCode = params?.code ?? "";
   const meetingCode = decodeURIComponent(rawCode).replace(/\s+/g, "");
   const initialName = searchParams.get("name") || "Alex Morgan";
+  const isHost = searchParams.get("host") === "true";
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [loadingMeeting, setLoadingMeeting] = useState(true);
@@ -69,6 +70,7 @@ export default function MeetingPage() {
     try {
       const res = await joinMeeting(meetingCode, {
         name: displayName,
+        is_host: isHost,
         is_muted: media.isMuted,
         is_camera_off: media.isCameraOff,
       });
