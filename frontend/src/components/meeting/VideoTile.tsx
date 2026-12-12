@@ -102,7 +102,7 @@ export function VideoTile({
         className={`${styles.namePill} ${compact ? styles.namePillCompact : ""}`}
       >
         {participant.is_muted && (
-          <MicOffIcon size={compact ? 12 : 14} className={styles.micOffIcon} />
+          <MicOffIcon size={compact ? 14 : 16} className={styles.micOffIcon} />
         )}
         <span className={styles.nameText}>
           {participant.name}

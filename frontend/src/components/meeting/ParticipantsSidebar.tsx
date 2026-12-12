@@ -9,11 +9,12 @@ import {
   VideoOffIcon,
   VideoOnIcon,
 } from "@/components/Icons";
-import { getInitials } from "@/lib/meeting";
+import { copyInviteLink, getInitials } from "@/lib/meeting";
 import type { Participant } from "@/types/meeting";
 import styles from "./ParticipantsSidebar.module.css";
 
 interface ParticipantsSidebarProps {
+  meetingCode: string;
   participants: Participant[];
   localParticipantId: string;
   isLocalHost: boolean;
@@ -24,7 +25,15 @@ interface ParticipantsSidebarProps {
   onMuteAll: () => void;
 }
 
+function getParticipantSuffix(isSelf: boolean, isHost: boolean): string {
+  if (isSelf && isHost) return " (Host, me)";
+  if (isSelf) return " (me)";
+  if (isHost) return " (Host)";
+  return " (Guest)";
+}
+
 export function ParticipantsSidebar({
+  meetingCode,
   participants,
   localParticipantId,
   isLocalHost,
@@ -35,6 +44,15 @@ export function ParticipantsSidebar({
   onMuteAll,
 }: ParticipantsSidebarProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [inviteCopied, setInviteCopied] = useState(false);
+
+  const handleInvite = async () => {
+    const ok = await copyInviteLink(meetingCode);
+    if (ok) {
+      setInviteCopied(true);
+      setTimeout(() => setInviteCopied(false), 2000);
+    }
+  };
 
   return (
     <aside className={styles.sidebar} aria-label="Participants">
@@ -57,17 +75,16 @@ export function ParticipantsSidebar({
           const showHostActions = isLocalHost && !isSelf;
           const menuOpen = openMenuId === p.id;
 
+          const suffix = getParticipantSuffix(isSelf, p.is_host);
+
           return (
             <div key={key} className={styles.row}>
               <div className={styles.userInfo}>
                 <span className={styles.avatar}>{getInitials(p.name)}</span>
-                <div className={styles.nameBlock}>
-                  <span className={styles.name}>
-                    {p.name}
-                    {isSelf ? " (Me)" : ""}
-                  </span>
-                  {p.is_host && <span className={styles.roleSub}>Host</span>}
-                </div>
+                <span className={styles.name}>
+                  {p.name}
+                  <span className={styles.nameSuffix}>{suffix}</span>
+                </span>
               </div>
 
               <div className={styles.rowRight}>
@@ -79,7 +96,7 @@ export function ParticipantsSidebar({
                       p.is_muted ? onAskUnmute(p.id) : onMuteParticipant(p.id)
                     }
                   >
-                    {p.is_muted ? "Ask to Unmute" : "Mute"}
+                    {p.is_muted ? "Ask to unmute" : "Mute"}
                   </button>
                 )}
 
@@ -123,7 +140,7 @@ export function ParticipantsSidebar({
                             }
                           }}
                         >
-                          {p.is_muted ? "Ask to Unmute" : "Mute"}
+                          {p.is_muted ? "Ask to unmute" : "Mute"}
                         </button>
                         <button
                           type="button"
@@ -146,13 +163,16 @@ export function ParticipantsSidebar({
         })}
       </div>
 
-      {isLocalHost && (
-        <div className={styles.footer}>
-          <button type="button" className={styles.muteAllBtn} onClick={onMuteAll}>
+      <div className={styles.footer}>
+        <button type="button" className={styles.footerPillBtn} onClick={handleInvite}>
+          {inviteCopied ? "Copied!" : "Invite"}
+        </button>
+        {isLocalHost && (
+          <button type="button" className={styles.footerPillBtn} onClick={onMuteAll}>
             Mute All
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </aside>
   );
 }

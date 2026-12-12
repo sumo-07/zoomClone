@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   CheckIcon,
+  ChevronDownIcon,
   CopyIcon,
   ExitFullscreenIcon,
   FullscreenIcon,
@@ -23,7 +24,9 @@ interface MeetingTopBarProps {
   isReconnecting: boolean;
   isVisible: boolean;
   viewMode: VideoViewMode;
-  onToggleViewMode: () => void;
+  onChangeViewMode: (mode: VideoViewMode) => void;
+  hideSelfView: boolean;
+  onToggleHideSelfView: () => void;
   onPopoverOpenChange?: (open: boolean) => void;
 }
 
@@ -34,14 +37,18 @@ export function MeetingTopBar({
   isReconnecting,
   isVisible,
   viewMode,
-  onToggleViewMode,
+  onChangeViewMode,
+  hideSelfView,
+  onToggleHideSelfView,
   onPopoverOpenChange,
 }: MeetingTopBarProps) {
   const [infoOpen, setInfoOpen] = useState(false);
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const leftRef = useRef<HTMLDivElement | null>(null);
+  const viewWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setElapsedSec((s) => s + 1), 1000);
@@ -57,19 +64,24 @@ export function MeetingTopBar({
   }, []);
 
   useEffect(() => {
-    onPopoverOpenChange?.(infoOpen);
-  }, [infoOpen, onPopoverOpenChange]);
+    onPopoverOpenChange?.(infoOpen || viewMenuOpen);
+  }, [infoOpen, viewMenuOpen, onPopoverOpenChange]);
 
   useEffect(() => {
-    if (!infoOpen) return;
+    if (!infoOpen && !viewMenuOpen) return;
     const handlePointerDown = (e: MouseEvent) => {
-      if (leftRef.current && !leftRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (infoOpen && leftRef.current && !leftRef.current.contains(target)) {
         setInfoOpen(false);
+      }
+      if (viewMenuOpen && viewWrapRef.current && !viewWrapRef.current.contains(target)) {
+        setViewMenuOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setInfoOpen(false);
+        setViewMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
@@ -78,7 +90,7 @@ export function MeetingTopBar({
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [infoOpen]);
+  }, [infoOpen, viewMenuOpen]);
 
   const handleCopy = async () => {
     const ok = await copyInviteLink(meetingCode);
@@ -177,41 +189,110 @@ export function MeetingTopBar({
           <ShieldIcon size={15} />
         </span>
 
-        <button
-          type="button"
-          className={`${styles.iconBtn24} ${viewMode === "speaker" ? styles.iconBtn24Active : ""}`}
-          onClick={onToggleViewMode}
-          aria-label={
-            viewMode === "gallery"
-              ? "Switch to Speaker View"
-              : "Switch to Gallery View"
-          }
-          title={
-            viewMode === "gallery"
-              ? "Switch to Speaker View"
-              : "Switch to Gallery View"
-          }
-        >
-          {viewMode === "gallery" ? (
-            <SpeakerViewIcon size={16} />
-          ) : (
-            <GalleryViewIcon size={16} />
-          )}
-        </button>
+        <div className={styles.viewWrap} ref={viewWrapRef}>
+          <button
+            type="button"
+            className={`${styles.viewBtn} ${viewMenuOpen ? styles.viewBtnActive : ""}`}
+            onClick={() => setViewMenuOpen((prev) => !prev)}
+            aria-expanded={viewMenuOpen}
+            aria-haspopup="menu"
+            aria-label="View"
+            title="View"
+          >
+            {viewMode === "gallery" ? (
+              <GalleryViewIcon size={15} />
+            ) : (
+              <SpeakerViewIcon size={15} />
+            )}
+            <span>View</span>
+            <ChevronDownIcon size={12} />
+          </button>
 
-        <button
-          type="button"
-          className={styles.iconBtn24}
-          onClick={handleToggleFullscreen}
-          aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-          title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-        >
-          {isFullscreen ? (
-            <ExitFullscreenIcon size={16} />
-          ) : (
-            <FullscreenIcon size={16} />
+          {viewMenuOpen && (
+            <div className={styles.viewMenu} role="menu" aria-label="View options">
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={viewMode === "speaker"}
+                className={styles.viewMenuItem}
+                onClick={() => {
+                  onChangeViewMode("speaker");
+                  setViewMenuOpen(false);
+                }}
+              >
+                <span className={styles.viewMenuItemLeft}>
+                  <SpeakerViewIcon size={15} />
+                  <span>Speaker View</span>
+                </span>
+                <span className={styles.viewMenuCheck}>
+                  {viewMode === "speaker" && <CheckIcon size={14} />}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={viewMode === "gallery"}
+                className={styles.viewMenuItem}
+                onClick={() => {
+                  onChangeViewMode("gallery");
+                  setViewMenuOpen(false);
+                }}
+              >
+                <span className={styles.viewMenuItemLeft}>
+                  <GalleryViewIcon size={15} />
+                  <span>Gallery View</span>
+                </span>
+                <span className={styles.viewMenuCheck}>
+                  {viewMode === "gallery" && <CheckIcon size={14} />}
+                </span>
+              </button>
+
+              <div className={styles.viewMenuDivider} role="separator" />
+
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={hideSelfView}
+                className={styles.viewMenuItem}
+                onClick={() => {
+                  onToggleHideSelfView();
+                  setViewMenuOpen(false);
+                }}
+              >
+                <span className={styles.viewMenuItemLeft}>
+                  <span>Hide Self View</span>
+                </span>
+                <span className={styles.viewMenuCheck}>
+                  {hideSelfView && <CheckIcon size={14} />}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={isFullscreen}
+                className={styles.viewMenuItem}
+                onClick={() => {
+                  void handleToggleFullscreen();
+                  setViewMenuOpen(false);
+                }}
+              >
+                <span className={styles.viewMenuItemLeft}>
+                  {isFullscreen ? (
+                    <ExitFullscreenIcon size={15} />
+                  ) : (
+                    <FullscreenIcon size={15} />
+                  )}
+                  <span>Fullscreen</span>
+                </span>
+                <span className={styles.viewMenuCheck}>
+                  {isFullscreen && <CheckIcon size={14} />}
+                </span>
+              </button>
+            </div>
           )}
-        </button>
+        </div>
       </div>
     </header>
   );

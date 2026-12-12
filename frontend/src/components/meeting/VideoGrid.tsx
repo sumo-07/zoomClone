@@ -12,6 +12,7 @@ interface VideoGridProps {
   localStream: MediaStream | null;
   remoteStreams: Record<string, MediaStream>;
   viewMode: VideoViewMode;
+  hideSelfView?: boolean;
   controlsVisible: boolean;
 }
 
@@ -29,32 +30,53 @@ export function VideoGrid({
   localStream,
   remoteStreams,
   viewMode,
+  hideSelfView = false,
   controlsVisible,
 }: VideoGridProps) {
   const [pinnedId, setPinnedId] = useState<string | null>(null);
 
+  const visibleParticipants = useMemo(
+    () =>
+      hideSelfView
+        ? participants.filter((p) => p.id !== localParticipantId)
+        : participants,
+    [hideSelfView, participants, localParticipantId]
+  );
+
   const primaryParticipant = useMemo(() => {
-    if (participants.length === 0) return null;
+    if (visibleParticipants.length === 0) return null;
     if (pinnedId) {
-      const pinned = participants.find((p) => p.id === pinnedId);
+      const pinned = visibleParticipants.find((p) => p.id === pinnedId);
       if (pinned) return pinned;
     }
-    const screenSharer = participants.find((p) => p.is_screen_sharing);
+    const screenSharer = visibleParticipants.find((p) => p.is_screen_sharing);
     if (screenSharer) return screenSharer;
 
-    const unmutedRemote = participants.find(
+    const unmutedRemote = visibleParticipants.find(
       (p) => p.id !== localParticipantId && !p.is_muted
     );
     if (unmutedRemote) return unmutedRemote;
 
-    const firstRemote = participants.find((p) => p.id !== localParticipantId);
+    const firstRemote = visibleParticipants.find(
+      (p) => p.id !== localParticipantId
+    );
     if (firstRemote) return firstRemote;
 
-    return participants[0];
-  }, [participants, pinnedId, localParticipantId]);
+    return visibleParticipants[0];
+  }, [visibleParticipants, pinnedId, localParticipantId]);
+
+  if (visibleParticipants.length === 0) {
+    return (
+      <div
+        className={`${styles.emptyStage} ${!controlsVisible ? styles.gridImmersed : ""}`}
+      >
+        <span className={styles.emptyStageText}>Self view is hidden</span>
+      </div>
+    );
+  }
 
   if (viewMode === "speaker" && primaryParticipant) {
-    const stripParticipants = participants.filter(
+    const stripParticipants = visibleParticipants.filter(
       (p) => p.id !== primaryParticipant.id
     );
     const isPrimaryLocal = primaryParticipant.id === localParticipantId;
@@ -99,13 +121,13 @@ export function VideoGrid({
     );
   }
 
-  const gridClass = getGridClass(participants.length);
+  const gridClass = getGridClass(visibleParticipants.length);
 
   return (
     <div
       className={`${styles.grid} ${gridClass} ${!controlsVisible ? styles.gridImmersed : ""}`}
     >
-      {participants.map((p, idx) => {
+      {visibleParticipants.map((p, idx) => {
         const key = p.id || `participant-${idx}`;
         const isLocal = p.id === localParticipantId;
         const stream = isLocal ? localStream : remoteStreams[p.id] ?? null;

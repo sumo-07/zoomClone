@@ -30,6 +30,7 @@ export function MeetingRoom({
   const [askUnmuteOpen, setAskUnmuteOpen] = useState(false);
   const [terminationNotice, setTerminationNotice] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<VideoViewMode>("gallery");
+  const [hideSelfView, setHideSelfView] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [topPopoverOpen, setTopPopoverOpen] = useState(false);
   const [barPopoverOpen, setBarPopoverOpen] = useState(false);
@@ -283,9 +284,9 @@ export function MeetingRoom({
         isReconnecting={isReconnecting}
         isVisible={effectiveControlsVisible}
         viewMode={viewMode}
-        onToggleViewMode={() =>
-          setViewMode((prev) => (prev === "gallery" ? "speaker" : "gallery"))
-        }
+        onChangeViewMode={setViewMode}
+        hideSelfView={hideSelfView}
+        onToggleHideSelfView={() => setHideSelfView((prev) => !prev)}
         onPopoverOpenChange={setTopPopoverOpen}
       />
 
@@ -296,11 +297,13 @@ export function MeetingRoom({
           localStream={media.stream}
           remoteStreams={remoteStreams}
           viewMode={viewMode}
+          hideSelfView={hideSelfView}
           controlsVisible={effectiveControlsVisible}
         />
 
         {isParticipantsOpen && (
           <ParticipantsSidebar
+            meetingCode={meeting.code}
             participants={displayParticipants}
             localParticipantId={localParticipant.id}
             isLocalHost={localParticipant.is_host}
