@@ -3,6 +3,7 @@
 import React from "react";
 import {
   CalendarIcon,
+  ChatIcon,
   ContactsIcon,
   HomeIcon,
   MoreAppsIcon,
@@ -10,7 +11,7 @@ import {
 } from "@/components/Icons";
 import styles from "./SideRail.module.css";
 
-export type RailSection = "home" | "calendar" | "contacts" | "more";
+export type RailSection = "home" | "chat" | "calendar" | "contacts" | "more";
 
 interface SideRailProps {
   activeSection: RailSection;
@@ -36,6 +37,18 @@ export function SideRail({
             <HomeIcon size={20} />
           </span>
           <span className={styles.label}>Home</span>
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.item} ${activeSection === "chat" ? styles.itemActive : ""}`}
+          onClick={() => onSelectSection("chat")}
+          aria-current={activeSection === "chat" ? "page" : undefined}
+        >
+          <span className={styles.iconWrap}>
+            <ChatIcon size={20} />
+          </span>
+          <span className={styles.label}>Chat</span>
         </button>
 
         <button

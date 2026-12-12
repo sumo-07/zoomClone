@@ -71,12 +71,13 @@
 .quickPill {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  height: 40px;
-  padding: 0 15px 0 8px;
+  gap: 8px;
+  height: 38px;
+  padding: 0 15px 0 7px;
   background-color: #FFFFFF;
   border: 1px solid #E4E7EC;
   border-radius: 9999px;
+  box-shadow: 0 1px 2px rgba(19, 22, 25, 0.04);
   transition: background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -86,8 +87,8 @@
 }
 
 .quickPillActive {
-  border-color: #0E71EB;
-  background-color: #F4F8FF;
+  border-color: #C2DBFF;
+  background-color: #F6FAFF;
 }
 
 .pillCircle {
@@ -100,19 +101,19 @@
   flex-shrink: 0;
 }
 
-.pillBlue {
-  background-color: #EAF2FF;
+.pillRose {
+  background-color: #FDECEC;
+  color: #E5484D;
+}
+
+.pillIndigo {
+  background-color: #EEF0FF;
+  color: #5B5BD6;
+}
+
+.pillSky {
+  background-color: #EBF3FF;
   color: #0E71EB;
-}
-
-.pillPurple {
-  background-color: #F2ECFF;
-  color: #6B4EFF;
-}
-
-.pillAmber {
-  background-color: #FFF3E8;
-  color: #E8621E;
 }
 
 .pillLabel {

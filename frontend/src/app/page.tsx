@@ -17,6 +17,7 @@ import {
 import { Navbar } from "@/components/dashboard/Navbar";
 import { type RailSection, SideRail } from "@/components/dashboard/SideRail";
 import {
+  ChatIcon,
   ContactsIcon,
   MoreAppsIcon,
   NotesIcon,
@@ -167,39 +168,39 @@ export default function DashboardPage() {
                 <div className={styles.quickPills} aria-label="Quick access">
                   <button
                     type="button"
-                    className={styles.quickPill}
+                    className={`${styles.quickPill} ${meetingTab === "recent" ? styles.quickPillActive : ""}`}
                     onClick={() => setMeetingTab("recent")}
                   >
-                    <span className={`${styles.pillCircle} ${styles.pillBlue}`}>
-                      <RecordingsIcon size={16} />
+                    <span className={`${styles.pillCircle} ${styles.pillRose}`}>
+                      <RecordingsIcon size={15} />
                     </span>
                     <span className={styles.pillLabel}>Recordings</span>
                   </button>
 
                   <button
                     type="button"
-                    className={styles.quickPill}
+                    className={`${styles.quickPill} ${meetingTab === "upcoming" ? styles.quickPillActive : ""}`}
                     onClick={() => setMeetingTab("upcoming")}
                   >
-                    <span className={`${styles.pillCircle} ${styles.pillPurple}`}>
-                      <SparklesIcon size={16} />
+                    <span className={`${styles.pillCircle} ${styles.pillIndigo}`}>
+                      <SparklesIcon size={15} />
                     </span>
                     <span className={styles.pillLabel}>Summaries</span>
                   </button>
 
                   <button
                     type="button"
-                    className={`${styles.quickPill} ${meetingTab === "recent" ? styles.quickPillActive : ""}`}
+                    className={styles.quickPill}
                     onClick={() =>
                       setMeetingTab((prev) =>
                         prev === "recent" ? "upcoming" : "recent"
                       )
                     }
                   >
-                    <span className={`${styles.pillCircle} ${styles.pillAmber}`}>
-                      <NotesIcon size={16} />
+                    <span className={`${styles.pillCircle} ${styles.pillSky}`}>
+                      <NotesIcon size={15} />
                     </span>
-                    <span className={styles.pillLabel}>Recent Meetings</span>
+                    <span className={styles.pillLabel}>My Notes</span>
                   </button>
                 </div>
 
@@ -213,6 +214,18 @@ export default function DashboardPage() {
                   onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
                   onScheduleClick={() => setShowScheduleModal(true)}
                 />
+              </div>
+            )}
+
+            {activeSection === "chat" && (
+              <div className={styles.placeholderCard}>
+                <span className={styles.placeholderIcon}>
+                  <ChatIcon size={28} />
+                </span>
+                <h1 className={styles.placeholderTitle}>Team Chat</h1>
+                <p className={styles.placeholderText}>
+                  Direct messages, channels, and shared meeting threads will appear here.
+                </p>
               </div>
             )}
 

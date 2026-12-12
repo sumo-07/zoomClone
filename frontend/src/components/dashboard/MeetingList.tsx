@@ -51,10 +51,14 @@ export function MeetingList({
   const [filterByDate, setFilterByDate] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [nowMs, setNowMs] = useState(0);
   const pickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -113,8 +117,12 @@ export function MeetingList({
   };
 
   const handleTodayClick = () => {
-    setSelectedDate(new Date());
-    setFilterByDate(true);
+    if (filterByDate && isTodaySelected) {
+      setFilterByDate(false);
+    } else {
+      setSelectedDate(new Date());
+      setFilterByDate(true);
+    }
     setShowCalendar(false);
   };
 
@@ -146,6 +154,8 @@ export function MeetingList({
   return (
     <section className={styles.card} aria-label="Meetings">
       <div className={styles.header}>
+        <div className={styles.headerSpacer} aria-hidden="true" />
+
         <div className={styles.datePickerWrap} ref={pickerRef}>
           <button
             type="button"
@@ -202,15 +212,9 @@ export function MeetingList({
         <div className={styles.subBarLeft}>
           <button
             type="button"
-            className={`${styles.todayPill} ${!filterByDate ? styles.pillActive : ""}`}
-            onClick={() => setFilterByDate(false)}
-          >
-            All
-          </button>
-          <button
-            type="button"
             className={`${styles.todayPill} ${filterByDate && isTodaySelected ? styles.pillActive : ""}`}
             onClick={handleTodayClick}
+            title={filterByDate && isTodaySelected ? "Show all meetings" : "Filter to today"}
           >
             Today
           </button>
@@ -268,16 +272,40 @@ export function MeetingList({
               const isActive = meeting.status === "active";
               const isEnded = meeting.status === "ended";
               const hostName = meeting.host_name?.trim() || "Alex Morgan";
+              const meetingDate = getMeetingDate(meeting);
+              const isTodayMeeting =
+                mounted && meetingDate ? isSameDay(meetingDate, new Date(nowMs)) : false;
+              const isHighlighted = !isEnded && (isActive || isTodayMeeting);
+
+              let urgentLabel: string | null = null;
+              if (!isEnded && mounted) {
+                if (isActive) {
+                  urgentLabel = "Now";
+                } else if (meetingDate) {
+                  const startMs = meetingDate.getTime();
+                  const endMs = startMs + (meeting.duration_minutes || 30) * 60_000;
+                  if (nowMs >= startMs && nowMs <= endMs) {
+                    urgentLabel = "Now";
+                  } else {
+                    const diffMins = Math.ceil((startMs - nowMs) / 60_000);
+                    if (diffMins > 0 && diffMins <= 60) {
+                      urgentLabel = `In ${diffMins} min`;
+                    }
+                  }
+                }
+              }
 
               return (
                 <article
                   key={meeting.id || meeting.code}
-                  className={styles.meetingItem}
+                  className={`${styles.meetingItem} ${isHighlighted ? styles.meetingItemHighlight : ""}`}
                 >
                   <div className={styles.info}>
                     <div className={styles.titleRow}>
                       <span className={styles.title}>{meeting.title}</span>
-                      {isActive && <span className={styles.liveBadge}>Live</span>}
+                      {urgentLabel && (
+                        <span className={styles.urgentLabel}>{urgentLabel}</span>
+                      )}
                     </div>
 
                     <div className={styles.timeRow}>
