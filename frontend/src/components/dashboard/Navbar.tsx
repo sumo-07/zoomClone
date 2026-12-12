@@ -1,64 +1,149 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
+  BellIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   ClockIcon,
-  HomeIcon,
-  SettingsIcon,
-  ZoomLogoIcon,
+  CloseIcon,
+  SearchIcon,
 } from "@/components/Icons";
 import styles from "./Navbar.module.css";
 
-export type DashboardTab = "home" | "meetings";
-
 interface NavbarProps {
-  activeTab: DashboardTab;
-  onTabChange: (tab: DashboardTab) => void;
-  onOpenSettings: () => void;
+  searchQuery: string;
+  onSearchChange: (query: string) => void;
+  onNavigateBack?: () => void;
+  onNavigateForward?: () => void;
+  onHistoryClick?: () => void;
+  onOpenSettings?: () => void;
 }
 
-export function Navbar({ activeTab, onTabChange, onOpenSettings }: NavbarProps) {
+export function Navbar({
+  searchQuery,
+  onSearchChange,
+  onNavigateBack,
+  onNavigateForward,
+  onHistoryClick,
+  onOpenSettings,
+}: NavbarProps) {
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
   return (
     <header className={styles.navbar}>
-      <div className={styles.brand}>
-        <ZoomLogoIcon size={28} />
-        <span className={styles.brandName}>zoom</span>
-        <span className={styles.brandTag}>Workplace</span>
+      <div className={styles.left}>
+        <div className={styles.brand}>
+          <span className={styles.brandWordmark}>zoom</span>
+          <span className={styles.brandWorkplace}>Workplace</span>
+        </div>
+
+        <nav className={styles.navLinks} aria-label="Product links">
+          <button type="button" className={styles.navLink}>
+            <span>Discover products</span>
+            <ChevronDownIcon size={13} />
+          </button>
+          <button type="button" className={styles.navLink}>
+            <span>Pricing</span>
+          </button>
+        </nav>
       </div>
 
-      <nav className={styles.tabs} aria-label="Main navigation">
-        <button
-          type="button"
-          className={`${styles.tab} ${activeTab === "home" ? styles.tabActive : ""}`}
-          onClick={() => onTabChange("home")}
-        >
-          <HomeIcon size={16} />
-          <span>Home</span>
-        </button>
-        <button
-          type="button"
-          className={`${styles.tab} ${activeTab === "meetings" ? styles.tabActive : ""}`}
-          onClick={() => onTabChange("meetings")}
-        >
-          <ClockIcon size={16} />
-          <span>Meetings</span>
-        </button>
-      </nav>
+      <div className={styles.center}>
+        <div className={styles.historyNav}>
+          <button
+            type="button"
+            className={styles.navIconBtn}
+            onClick={onNavigateBack}
+            aria-label="Back"
+            title="Back"
+          >
+            <ChevronLeftIcon size={16} />
+          </button>
+          <button
+            type="button"
+            className={styles.navIconBtn}
+            onClick={onNavigateForward}
+            aria-label="Forward"
+            title="Forward"
+          >
+            <ChevronRightIcon size={16} />
+          </button>
+          <button
+            type="button"
+            className={styles.navIconBtn}
+            onClick={onHistoryClick}
+            aria-label="Recent meetings"
+            title="Recent meetings"
+          >
+            <ClockIcon size={16} />
+          </button>
+        </div>
 
-      <div className={styles.actions}>
+        <div className={styles.searchWrap}>
+          <SearchIcon size={15} className={styles.searchIcon} />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Search (Ctrl+K)"
+            aria-label="Search meetings"
+            className={styles.searchInput}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className={styles.clearBtn}
+              onClick={() => onSearchChange("")}
+              aria-label="Clear search"
+            >
+              <CloseIcon size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className={styles.right}>
+        <button type="button" className={styles.adminLink}>
+          Admin Center
+        </button>
+        <button type="button" className={styles.downloadBtn}>
+          Download
+        </button>
+        <button type="button" className={styles.upgradeBtn}>
+          Upgrade
+        </button>
         <button
           type="button"
-          className={styles.iconBtn}
-          onClick={onOpenSettings}
-          title="Settings"
-          aria-label="Settings"
+          className={styles.bellBtn}
+          aria-label="Notifications"
+          title="Notifications"
         >
-          <SettingsIcon size={18} />
+          <BellIcon size={18} />
         </button>
-        <div className={styles.avatarWrap} title="Alex Morgan (Available)">
+        <button
+          type="button"
+          className={styles.avatarBtn}
+          onClick={onOpenSettings}
+          title="Alex Morgan (Available)"
+          aria-label="Alex Morgan profile and settings"
+        >
           AM
           <span className={styles.statusDot} aria-hidden="true" />
-        </div>
+        </button>
       </div>
     </header>
   );

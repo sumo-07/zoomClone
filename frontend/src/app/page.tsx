@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ActionTiles } from "@/components/dashboard/ActionTiles";
 import { ClockWidget } from "@/components/dashboard/ClockWidget";
@@ -9,15 +9,28 @@ import {
   ScheduleMeetingModal,
   SettingsModal,
 } from "@/components/dashboard/DashboardModals";
-import { MeetingList } from "@/components/dashboard/MeetingList";
-import { type DashboardTab, Navbar } from "@/components/dashboard/Navbar";
+import {
+  MeetingList,
+  type MeetingListTab,
+} from "@/components/dashboard/MeetingList";
+import { Navbar } from "@/components/dashboard/Navbar";
+import { type RailSection, SideRail } from "@/components/dashboard/SideRail";
+import {
+  ContactsIcon,
+  MoreAppsIcon,
+  NotesIcon,
+  RecordingsIcon,
+  SparklesIcon,
+} from "@/components/Icons";
 import { createMeeting, listMeetings } from "@/lib/api";
 import type { Meeting } from "@/types/meeting";
 import styles from "./page.module.css";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<DashboardTab>("home");
+  const [activeSection, setActiveSection] = useState<RailSection>("home");
+  const [meetingTab, setMeetingTab] = useState<MeetingListTab>("upcoming");
+  const [searchQuery, setSearchQuery] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
@@ -69,106 +82,187 @@ export default function DashboardPage() {
     }
   };
 
-  const upcomingMeetings = meetings.filter(
-    (m) => m.status === "scheduled" || m.status === "active"
+  const filteredMeetings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return meetings;
+    return meetings.filter((m) => {
+      const titleMatch = m.title.toLowerCase().includes(q);
+      const hostMatch = (m.host_name ?? "Alex Morgan").toLowerCase().includes(q);
+      const codeMatch = m.code.replace(/\s+/g, "").toLowerCase().includes(q.replace(/\s+/g, ""));
+      return titleMatch || hostMatch || codeMatch;
+    });
+  }, [meetings, searchQuery]);
+
+  const upcomingMeetings = useMemo(
+    () =>
+      filteredMeetings.filter(
+        (m) => m.status === "scheduled" || m.status === "active"
+      ),
+    [filteredMeetings]
   );
-  const recentMeetings = meetings.filter((m) => m.status === "ended");
-  const nextMeeting = upcomingMeetings[0] ?? null;
+
+  const recentMeetings = useMemo(
+    () => filteredMeetings.filter((m) => m.status === "ended"),
+    [filteredMeetings]
+  );
 
   return (
     <div className={styles.page}>
       <Navbar
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onNavigateBack={() => setActiveSection("home")}
+        onNavigateForward={() => setActiveSection("calendar")}
+        onHistoryClick={() => {
+          setActiveSection("home");
+          setMeetingTab("recent");
+        }}
         onOpenSettings={() => setShowSettingsModal(true)}
       />
 
-      <main className={styles.main}>
-        {error && (
-          <div className={styles.errorBanner} role="alert">
-            <span>{error}</span>
-            <button type="button" className="btn btnSecondary" onClick={fetchMeetings}>
-              Retry
-            </button>
-          </div>
-        )}
+      <div className={styles.shell}>
+        <SideRail
+          activeSection={activeSection}
+          onSelectSection={setActiveSection}
+          onOpenSettings={() => setShowSettingsModal(true)}
+        />
 
-        {activeTab === "home" ? (
-          <div className={styles.homeGrid}>
-            <div className={styles.leftCol}>
-              <ActionTiles
-                onNewMeeting={handleNewMeeting}
-                onJoinMeeting={() => setShowJoinModal(true)}
-                onScheduleMeeting={() => setShowScheduleModal(true)}
-                onShareScreen={() => setShowJoinModal(true)}
-                isCreating={isCreating}
-              />
-            </div>
+        <main className={styles.canvasArea}>
+          <div className={styles.canvas}>
+            {error && (
+              <div className={styles.errorBanner} role="alert">
+                <span>{error}</span>
+                <button
+                  type="button"
+                  className="btn btnSecondary"
+                  onClick={fetchMeetings}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
-            <div className={styles.rightCol}>
-              <ClockWidget
-                nextMeeting={nextMeeting}
-                onStartMeeting={(code) => navigateToMeeting(code, "Alex Morgan")}
-              />
+            {activeSection === "home" && (
+              <div className={styles.homeStack}>
+                <ClockWidget />
 
-              <MeetingList
-                title="Upcoming Meetings"
-                meetings={upcomingMeetings}
-                emptyMessage={
-                  isLoading
-                    ? "Loading meetings..."
-                    : "No upcoming meetings. Click Schedule or New Meeting to get started."
-                }
-                onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
-                actionLabel="Start"
-              />
-
-              {recentMeetings.length > 0 && (
-                <MeetingList
-                  title="Recent Meetings"
-                  meetings={recentMeetings.slice(0, 3)}
-                  emptyMessage=""
-                  onJoinOrStart={(code) => navigateToMeeting(code)}
-                  actionLabel="Join"
+                <ActionTiles
+                  onNewMeeting={handleNewMeeting}
+                  onJoinMeeting={() => setShowJoinModal(true)}
+                  onScheduleMeeting={() => setShowScheduleModal(true)}
+                  onShareScreen={() => setShowJoinModal(true)}
+                  isCreating={isCreating}
                 />
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className={styles.meetingsColumns}>
-            <div className={styles.meetingsHeader}>
-              <h1 className={styles.meetingsTitle}>Meetings</h1>
-              <button
-                type="button"
-                className="btn btnPrimary"
-                onClick={() => setShowScheduleModal(true)}
-              >
-                + Schedule Meeting
-              </button>
-            </div>
 
-            <MeetingList
-              title="Upcoming & Live"
-              meetings={upcomingMeetings}
-              emptyMessage={
-                isLoading
-                  ? "Loading meetings..."
-                  : "No upcoming meetings scheduled."
-              }
-              onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
-              actionLabel="Start"
-            />
+                <div className={styles.quickPills} aria-label="Quick access">
+                  <button
+                    type="button"
+                    className={styles.quickPill}
+                    onClick={() => setMeetingTab("recent")}
+                  >
+                    <span className={`${styles.pillCircle} ${styles.pillBlue}`}>
+                      <RecordingsIcon size={16} />
+                    </span>
+                    <span className={styles.pillLabel}>Recordings</span>
+                  </button>
 
-            <MeetingList
-              title="Recorded / Ended"
-              meetings={recentMeetings}
-              emptyMessage="No recent meetings yet."
-              onJoinOrStart={(code) => navigateToMeeting(code)}
-              actionLabel="Join"
-            />
+                  <button
+                    type="button"
+                    className={styles.quickPill}
+                    onClick={() => setMeetingTab("upcoming")}
+                  >
+                    <span className={`${styles.pillCircle} ${styles.pillPurple}`}>
+                      <SparklesIcon size={16} />
+                    </span>
+                    <span className={styles.pillLabel}>Summaries</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`${styles.quickPill} ${meetingTab === "recent" ? styles.quickPillActive : ""}`}
+                    onClick={() =>
+                      setMeetingTab((prev) =>
+                        prev === "recent" ? "upcoming" : "recent"
+                      )
+                    }
+                  >
+                    <span className={`${styles.pillCircle} ${styles.pillAmber}`}>
+                      <NotesIcon size={16} />
+                    </span>
+                    <span className={styles.pillLabel}>Recent Meetings</span>
+                  </button>
+                </div>
+
+                <MeetingList
+                  activeTab={meetingTab}
+                  onTabChange={setMeetingTab}
+                  upcomingMeetings={upcomingMeetings}
+                  recentMeetings={recentMeetings}
+                  isLoading={isLoading}
+                  searchQuery={searchQuery}
+                  onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
+                  onScheduleClick={() => setShowScheduleModal(true)}
+                />
+              </div>
+            )}
+
+            {activeSection === "calendar" && (
+              <div className={styles.sectionStack}>
+                <div className={styles.sectionTop}>
+                  <div>
+                    <h1 className={styles.sectionTitle}>Meetings &amp; Calendar</h1>
+                    <p className={styles.sectionSubtitle}>
+                      View upcoming scheduled meetings or revisit recent sessions.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btnPrimary"
+                    onClick={() => setShowScheduleModal(true)}
+                  >
+                    + Schedule Meeting
+                  </button>
+                </div>
+
+                <MeetingList
+                  activeTab={meetingTab}
+                  onTabChange={setMeetingTab}
+                  upcomingMeetings={upcomingMeetings}
+                  recentMeetings={recentMeetings}
+                  isLoading={isLoading}
+                  searchQuery={searchQuery}
+                  onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
+                  onScheduleClick={() => setShowScheduleModal(true)}
+                />
+              </div>
+            )}
+
+            {activeSection === "contacts" && (
+              <div className={styles.placeholderCard}>
+                <span className={styles.placeholderIcon}>
+                  <ContactsIcon size={28} />
+                </span>
+                <h1 className={styles.placeholderTitle}>Contacts</h1>
+                <p className={styles.placeholderText}>
+                  Your team directory and external contacts will appear here.
+                </p>
+              </div>
+            )}
+
+            {activeSection === "more" && (
+              <div className={styles.placeholderCard}>
+                <span className={styles.placeholderIcon}>
+                  <MoreAppsIcon size={28} />
+                </span>
+                <h1 className={styles.placeholderTitle}>More Apps</h1>
+                <p className={styles.placeholderText}>
+                  Explore Zoom Workplace apps, whiteboard, and integrations.
+                </p>
+              </div>
+            )}
           </div>
-        )}
-      </main>
+        </main>
+      </div>
 
       {showJoinModal && (
         <JoinMeetingModal

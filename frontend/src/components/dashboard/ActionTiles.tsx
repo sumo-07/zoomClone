@@ -2,8 +2,9 @@
 
 import React from "react";
 import {
-  CalendarIcon,
-  PlusSquareIcon,
+  Calendar19Icon,
+  ChevronDownIcon,
+  PlusIcon,
   ShareScreenIcon,
   VideoFilledIcon,
 } from "@/components/Icons";
@@ -25,40 +26,41 @@ export function ActionTiles({
   isCreating = false,
 }: ActionTilesProps) {
   return (
-    <div className={styles.grid}>
+    <div className={styles.row}>
       <button
         type="button"
         className={styles.tileBtn}
         onClick={onNewMeeting}
         disabled={isCreating}
       >
-        <span className={`${styles.iconBox} ${styles.orange}`}>
-          <VideoFilledIcon size={34} />
+        <span className={`${styles.squircle} ${styles.orange}`}>
+          <VideoFilledIcon size={26} />
         </span>
-        <span className={styles.label}>
-          {isCreating ? "Starting..." : "New Meeting"}
+        <span className={styles.labelWithCaret}>
+          <span>{isCreating ? "Starting..." : "New meeting"}</span>
+          {!isCreating && <ChevronDownIcon size={12} className={styles.caret} />}
         </span>
       </button>
 
       <button type="button" className={styles.tileBtn} onClick={onJoinMeeting}>
-        <span className={`${styles.iconBox} ${styles.blue}`}>
-          <PlusSquareIcon size={32} />
+        <span className={`${styles.squircle} ${styles.blue}`}>
+          <PlusIcon size={26} />
         </span>
         <span className={styles.label}>Join</span>
       </button>
 
       <button type="button" className={styles.tileBtn} onClick={onScheduleMeeting}>
-        <span className={`${styles.iconBox} ${styles.blue}`}>
-          <CalendarIcon size={30} />
+        <span className={`${styles.squircle} ${styles.blue}`}>
+          <Calendar19Icon size={26} />
         </span>
         <span className={styles.label}>Schedule</span>
       </button>
 
       <button type="button" className={styles.tileBtn} onClick={onShareScreen}>
-        <span className={`${styles.iconBox} ${styles.blue}`}>
-          <ShareScreenIcon size={30} />
+        <span className={`${styles.squircle} ${styles.blue}`}>
+          <ShareScreenIcon size={25} />
         </span>
-        <span className={styles.label}>Share Screen</span>
+        <span className={styles.label}>Share screen</span>
       </button>
     </div>
   );

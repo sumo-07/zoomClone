@@ -74,9 +74,52 @@ export function formatClockTime(date: Date): string {
 export function formatClockDate(date: Date): string {
   return date.toLocaleDateString([], {
     weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
+
+export function formatTodayShort(date: Date): string {
+  const monthDay = date.toLocaleDateString([], {
     month: "short",
     day: "numeric",
   });
+  return `Today, ${monthDay}`;
+}
+
+export function formatMeetingTimeRange(
+  isoString?: string | null,
+  durationMinutes = 30
+): string {
+  if (!isoString) return "Instant Meeting";
+  const start = new Date(isoString);
+  if (Number.isNaN(start.getTime())) return "Scheduled";
+
+  const end = new Date(start.getTime() + (durationMinutes || 30) * 60_000);
+  const startStr = start.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const endStr = end.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+  const now = new Date();
+  const isToday =
+    start.getFullYear() === now.getFullYear() &&
+    start.getMonth() === now.getMonth() &&
+    start.getDate() === now.getDate();
+
+  if (isToday) {
+    return `${startStr} - ${endStr}`;
+  }
+
+  const dayStr = start.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+  });
+  return `${dayStr}, ${startStr} - ${endStr}`;
 }
 
 export function formatMeetingTime(isoString?: string | null): string {
