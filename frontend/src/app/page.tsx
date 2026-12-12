@@ -66,16 +66,22 @@ export default function DashboardPage() {
     fetchMeetings();
   }, [fetchMeetings]);
 
-  const navigateToMeeting = (code: string, name?: string, isHost?: boolean) => {
+  const navigateToMeeting = (code: string, name?: string) => {
     if (!code || code === "undefined") {
       setError("Invalid meeting code.");
       return;
     }
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    if (isHost) params.set("host", "true");
     const query = params.toString() ? `?${params.toString()}` : "";
     router.push(`/meeting/${encodeURIComponent(code)}${query}`);
+  };
+
+  const startMeetingAsHost = (code: string) => {
+    if (typeof window !== "undefined" && code) {
+      sessionStorage.setItem(`zoom_host_intent_${code}`, "1");
+    }
+    navigateToMeeting(code, "Alex Morgan");
   };
 
   const handleNewMeeting = async (usePmi?: boolean) => {
@@ -93,7 +99,10 @@ export default function DashboardPage() {
       if (!meeting.code) {
         throw new Error("Server did not return a meeting code.");
       }
-      navigateToMeeting(meeting.code, "Alex Morgan", true);
+      if (typeof window !== "undefined" && meeting.host_token) {
+        sessionStorage.setItem(`zoom_host_token_${meeting.code}`, meeting.host_token);
+      }
+      navigateToMeeting(meeting.code, "Alex Morgan");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start meeting.");
       setIsCreating(false);
@@ -130,7 +139,7 @@ export default function DashboardPage() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         meetings={meetings}
-        onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan", true)}
+        onJoinOrStart={startMeetingAsHost}
         onNavigateBack={() => setActiveSection("home")}
         onNavigateForward={() => setActiveSection("calendar")}
         onHistoryClick={() => {
@@ -229,7 +238,7 @@ export default function DashboardPage() {
                   recentMeetings={recentMeetings}
                   isLoading={isLoading}
                   searchQuery={searchQuery}
-                  onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan", true)}
+                  onJoinOrStart={startMeetingAsHost}
                   onScheduleClick={() => {
                     setScheduleInitialDate(null);
                     setShowScheduleModal(true);
@@ -256,7 +265,7 @@ export default function DashboardPage() {
                 meetings={filteredMeetings}
                 isLoading={isLoading}
                 onRefresh={fetchMeetings}
-                onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan", true)}
+                onJoinOrStart={startMeetingAsHost}
                 onScheduleClick={(initialDate) => {
                   setScheduleInitialDate(initialDate ?? null);
                   setShowScheduleModal(true);

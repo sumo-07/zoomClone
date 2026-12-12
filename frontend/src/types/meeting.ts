@@ -11,6 +11,7 @@ export interface Meeting {
   created_at?: string;
   ended_at?: string | null;
   participant_count?: number;
+  host_token?: string | null;
 }
 
 export interface Participant {
@@ -35,6 +36,7 @@ export interface CreateMeetingRequest {
 export interface JoinMeetingRequest {
   name: string;
   is_host?: boolean;
+  host_token?: string | null;
   is_muted?: boolean;
   is_camera_off?: boolean;
   participant_id?: string;

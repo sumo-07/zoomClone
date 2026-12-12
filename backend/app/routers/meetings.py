@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
@@ -13,6 +14,7 @@ from app.schemas.meeting import (
     JoinMeetingResponse,
     LeaveMeetingRequest,
     MeetingCreate,
+    MeetingCreateOut,
     MeetingDetailResponse,
     MeetingListResponse,
     MeetingOut,
@@ -54,15 +56,17 @@ def list_meetings(db: Session = Depends(get_db)) -> MeetingListResponse:
     return MeetingListResponse(upcoming=upcoming, recent=recent)
 
 
-@router.post("", response_model=MeetingOut, status_code=status.HTTP_201_CREATED)
-def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)) -> Meeting:
+@router.post("", response_model=MeetingCreateOut, status_code=status.HTTP_201_CREATED)
+def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)) -> MeetingCreateOut:
     """Create a scheduled or instant meeting with a unique 10-digit code."""
     host = meeting_service.get_or_create_default_host(db)
+    host_secret = secrets.token_urlsafe(24)
     meeting = Meeting(
         meeting_code=meeting_service.generate_meeting_code(db),
         title=payload.title.strip(),
         description=payload.description,
         host_id=host.id,
+        host_secret=host_secret,
         status="live" if payload.is_instant else "scheduled",
         is_instant=payload.is_instant,
         scheduled_at=payload.scheduled_at,
@@ -71,7 +75,7 @@ def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)) -> Mee
     db.add(meeting)
     db.commit()
     db.refresh(meeting)
-    return meeting
+    return MeetingCreateOut.model_validate(meeting).model_copy(update={"host_token": host_secret})
 
 
 @router.get("/{code}", response_model=MeetingDetailResponse)
@@ -97,12 +101,24 @@ def join_meeting(
             status_code=status.HTTP_410_GONE, detail="Meeting not found or ended"
         )
 
-    if meeting.status == "scheduled" and payload.is_host:
+    has_valid_host_token = bool(
+        payload.host_token
+        and meeting.host_secret
+        and secrets.compare_digest(payload.host_token, meeting.host_secret)
+    )
+    existing_host = (
+        db.query(Participant)
+        .filter(Participant.meeting_id == meeting.id, Participant.role == "host")
+        .first()
+    )
+    is_host = has_valid_host_token or (payload.is_host and existing_host is None)
+    role = "host" if is_host else "participant"
+
+    if meeting.status == "scheduled" and is_host:
         meeting.status = "live"
 
     meeting_service.cancel_auto_end_timer(code)
 
-    role = "host" if payload.is_host else "participant"
     participant = Participant(
         meeting_id=meeting.id,
         display_name=payload.display_name.strip(),
@@ -120,7 +136,7 @@ def join_meeting(
         meeting_code=code,
         participant_id=participant.id,
         display_name=participant.display_name,
-        is_host=payload.is_host,
+        is_host=is_host,
     )
     livekit_url = settings.LIVEKIT_URL if livekit_token else None
     return JoinMeetingResponse(

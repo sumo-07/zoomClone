@@ -15,6 +15,7 @@ from app.services.seed_service import seed_database
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Create tables and seed initial demo data on startup."""
     database.Base.metadata.create_all(bind=database.engine)
+    database.ensure_schema_migrations(database.engine)
     db = database.SessionLocal()
     try:
         seed_database(db)

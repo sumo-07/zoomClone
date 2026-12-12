@@ -23,6 +23,7 @@ interface RawMeeting {
   created_at?: string;
   ended_at?: string | null;
   participant_count?: number;
+  host_token?: string | null;
 }
 
 export interface RawParticipant {
@@ -59,6 +60,7 @@ function normalizeMeeting(raw: RawMeeting): Meeting {
     created_at: raw.created_at,
     ended_at: raw.ended_at ?? null,
     participant_count: raw.participant_count,
+    ...(raw.host_token ? { host_token: raw.host_token } : {}),
   };
 }
 
@@ -180,6 +182,7 @@ export async function joinMeeting(
     body: JSON.stringify({
       display_name: payload.name,
       is_host: payload.is_host ?? false,
+      ...(payload.host_token ? { host_token: payload.host_token } : {}),
       is_muted: payload.is_muted ?? false,
       is_video_on: !(payload.is_camera_off ?? false),
     }),

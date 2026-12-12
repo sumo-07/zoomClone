@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
@@ -26,6 +27,7 @@ def seed_database(db: Session) -> None:
             title="Product Design Sync",
             description="Weekly review of Q3 roadmap and interactive prototypes.",
             host_id=host.id,
+            host_secret=secrets.token_urlsafe(24),
             status="scheduled",
             is_instant=False,
             scheduled_at=now + timedelta(hours=2),
@@ -36,6 +38,7 @@ def seed_database(db: Session) -> None:
             title="Frontend Architecture Standup",
             description="WebRTC mesh signaling check-in and state updates.",
             host_id=host.id,
+            host_secret=secrets.token_urlsafe(24),
             status="scheduled",
             is_instant=False,
             scheduled_at=now + timedelta(days=1),
@@ -46,6 +49,7 @@ def seed_database(db: Session) -> None:
             title="Customer Onboarding Walkthrough",
             description="Live demo and Q&A with enterprise pilot team.",
             host_id=host.id,
+            host_secret=secrets.token_urlsafe(24),
             status="scheduled",
             is_instant=False,
             scheduled_at=now + timedelta(days=2, hours=3),
@@ -59,6 +63,7 @@ def seed_database(db: Session) -> None:
             title="Sprint Retrospective",
             description="Velocity review and action items from Sprint 14.",
             host_id=host.id,
+            host_secret=secrets.token_urlsafe(24),
             status="ended",
             is_instant=False,
             scheduled_at=now - timedelta(days=1, hours=2),
@@ -70,6 +75,7 @@ def seed_database(db: Session) -> None:
             title="Incident Postmortem",
             description="Latency spike root cause and mitigation follow-ups.",
             host_id=host.id,
+            host_secret=secrets.token_urlsafe(24),
             status="ended",
             is_instant=False,
             scheduled_at=now - timedelta(days=3),

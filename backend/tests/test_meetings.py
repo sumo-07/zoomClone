@@ -329,3 +329,59 @@ def test_join_returns_livekit_token_when_configured(client: TestClient, monkeypa
     assert claims["video"]["roomJoin"] is True
     assert claims["video"]["room"] == code
     assert claims["video"]["roomAdmin"] is True
+
+
+def test_create_meeting_returns_host_token_and_grants_host_role(client: TestClient):
+    created = client.post("/api/meetings", json={"title": "Token Room", "is_instant": True})
+    assert created.status_code == 201
+    created_data = created.json()
+    code = created_data["meeting_code"]
+    host_token = created_data.get("host_token")
+    assert isinstance(host_token, str) and len(host_token) >= 20
+    assert "host_secret" not in created_data
+
+    # GET endpoints must never expose host_secret or host_token
+    listed = client.get("/api/meetings").json()
+    for m in listed["upcoming"] + listed["recent"]:
+        assert "host_secret" not in m
+        assert "host_token" not in m
+    detail = client.get(f"/api/meetings/{code}").json()
+    assert "host_secret" not in detail["meeting"]
+    assert "host_token" not in detail["meeting"]
+
+    # Joining with valid host_token grants host role even without is_host=True
+    joined = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Creator", "host_token": host_token},
+    )
+    assert joined.status_code == 200
+    assert joined.json()["role"] == "host"
+
+
+def test_second_user_claiming_is_host_without_valid_token_is_downgraded(client: TestClient):
+    created = client.post("/api/meetings", json={"title": "Protected Room", "is_instant": True}).json()
+    code = created["meeting_code"]
+    host_token = created["host_token"]
+
+    first = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Real Host", "host_token": host_token},
+    )
+    assert first.status_code == 200
+    assert first.json()["role"] == "host"
+
+    # Second user spoofs is_host=True without a valid host_token -> downgraded to participant
+    spoofed = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Spoofer", "is_host": True},
+    )
+    assert spoofed.status_code == 200
+    assert spoofed.json()["role"] == "participant"
+
+    # Second user with wrong host_token + is_host=True -> downgraded to participant
+    wrong_token = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Wrong Token", "is_host": True, "host_token": "invalid-token"},
+    )
+    assert wrong_token.status_code == 200
+    assert wrong_token.json()["role"] == "participant"

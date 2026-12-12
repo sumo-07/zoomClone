@@ -17,7 +17,6 @@ export default function MeetingPage() {
   const rawCode = params?.code ?? "";
   const meetingCode = decodeURIComponent(rawCode).replace(/\s+/g, "");
   const initialName = searchParams.get("name") || "Alex Morgan";
-  const isHost = searchParams.get("host") === "true";
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [loadingMeeting, setLoadingMeeting] = useState(true);
@@ -70,9 +69,18 @@ export default function MeetingPage() {
     setIsJoining(true);
     setJoinError(null);
     try {
+      const hostToken =
+        typeof window !== "undefined"
+          ? sessionStorage.getItem(`zoom_host_token_${meetingCode}`)
+          : null;
+      const hasHostIntent =
+        typeof window !== "undefined"
+          ? sessionStorage.getItem(`zoom_host_intent_${meetingCode}`) === "1"
+          : false;
       const res = await joinMeeting(meetingCode, {
         name: displayName,
-        is_host: isHost,
+        is_host: Boolean(hostToken || hasHostIntent),
+        host_token: hostToken ?? undefined,
         is_muted: media.isMuted,
         is_camera_off: media.isCameraOff,
       });

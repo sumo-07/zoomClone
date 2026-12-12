@@ -43,6 +43,12 @@ class MeetingOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class MeetingCreateOut(MeetingOut):
+    """Serialized meeting metadata including the one-time host token on creation."""
+
+    host_token: str | None = None
+
+
 class MeetingListResponse(BaseModel):
     """Dashboard listing split into upcoming/live and recent ended meetings."""
 
@@ -62,6 +68,7 @@ class JoinMeetingRequest(BaseModel):
 
     display_name: str = Field(..., min_length=1, max_length=120)
     is_host: bool = False
+    host_token: str | None = None
     is_muted: bool = False
     is_video_on: bool = True
 
