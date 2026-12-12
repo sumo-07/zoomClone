@@ -10,6 +10,19 @@
   color: #f7f9fa;
 }
 
+.sidebarPoppedOut {
+  position: fixed;
+  top: 80px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  padding-top: 0;
+  padding-bottom: 0;
+  border: 1px solid #313235;
+  border-radius: 14px;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.48);
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -20,8 +33,14 @@
   flex-shrink: 0;
 }
 
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: #f7f9fa;
 }
@@ -117,6 +136,23 @@
 .admitBtn:hover { background: #0b5fcc; }
 .denyBtn { border: 1px solid #55585e; color: #d8dadd; }
 .denyBtn:hover { background: rgb(255 255 255 / 8%); }
+
+.joinedSection {
+  padding-top: 6px;
+}
+
+.joinedTitle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 20px;
+  color: #f7f9fa;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
 
 .row {
   position: relative;
@@ -221,6 +257,13 @@
   position: relative;
 }
 
+.footerMenu {
+  top: auto;
+  right: 0;
+  bottom: 40px;
+  min-width: 170px;
+}
+
 .moreBtn {
   display: inline-flex;
   align-items: center;
@@ -318,5 +361,12 @@
     z-index: 50;
     width: 100%;
     max-width: 398px;
+  }
+
+  .sidebarPoppedOut {
+    top: 58px;
+    right: 8px;
+    bottom: 76px;
+    width: calc(100% - 16px);
   }
 }

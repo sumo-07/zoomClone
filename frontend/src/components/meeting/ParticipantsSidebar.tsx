@@ -8,6 +8,7 @@ import {
   MicOffIcon,
   MicOnIcon,
   MoreDotsIcon,
+  PopOutIcon,
   VideoOffIcon,
   VideoOnIcon,
 } from "@/components/Icons";
@@ -57,6 +58,9 @@ export function ParticipantsSidebar({
 }: ParticipantsSidebarProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [isWaitingExpanded, setIsWaitingExpanded] = useState(true);
+  const [isJoinedExpanded, setIsJoinedExpanded] = useState(true);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [isPoppedOut, setIsPoppedOut] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
 
   const handleInvite = async () => {
@@ -68,17 +72,17 @@ export function ParticipantsSidebar({
   };
 
   return (
-    <aside className={styles.sidebar} aria-label="Participants">
+    <aside className={`${styles.sidebar} ${isPoppedOut ? styles.sidebarPoppedOut : ""}`} aria-label="Participants">
       <div className={styles.header}>
         <h2 className={styles.title}>Participants ({participants.length + waitingParticipants.length})</h2>
-        <button
-          type="button"
-          className={styles.closeBtn}
-          onClick={onClose}
-          aria-label="Close participants"
-        >
-          <CloseIcon size={16} />
-        </button>
+        <div className={styles.headerActions}>
+          <button type="button" className={styles.closeBtn} onClick={() => setIsPoppedOut((poppedOut) => !poppedOut)} aria-label={isPoppedOut ? "Dock participants" : "Pop out participants"} title={isPoppedOut ? "Dock" : "Pop Out"}>
+            <PopOutIcon size={17} />
+          </button>
+          <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close participants">
+            <CloseIcon size={16} />
+          </button>
+        </div>
       </div>
 
       <div className={styles.list}>
@@ -125,10 +129,21 @@ export function ParticipantsSidebar({
             })}
           </section>
         )}
-        {participants.map((p, idx) => {
+        <section className={styles.joinedSection} aria-label="Joined participants">
+          <button
+            type="button"
+            className={styles.joinedTitle}
+            onClick={() => setIsJoinedExpanded((expanded) => !expanded)}
+            aria-expanded={isJoinedExpanded}
+          >
+            {isJoinedExpanded ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
+            Joined ({participants.length})
+          </button>
+          {isJoinedExpanded && participants.map((p, idx) => {
           const key = p.id || `participant-${idx}`;
           const isSelf = p.id === localParticipantId;
           const showHostActions = isLocalHost && !isSelf;
+          const showSelfActions = isLocalHost && isSelf;
           const menuOpen = openMenuId === p.id;
 
           const suffix = getParticipantSuffix(isSelf, p.is_host);
@@ -156,7 +171,7 @@ export function ParticipantsSidebar({
                   </button>
                 )}
 
-                {isLocalHost && isSelf ? (
+                {showSelfActions ? (
                   <>
                     <button type="button" className={`${styles.statusIcon} ${p.is_muted ? styles.statusMuted : ""}`} onClick={onToggleSelfMic} aria-label={p.is_muted ? "Unmute your microphone" : "Mute your microphone"} title={p.is_muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={p.is_muted}>
                       {p.is_muted ? <MicOffIcon size={15} /> : <MicOnIcon size={15} />}
@@ -174,6 +189,26 @@ export function ParticipantsSidebar({
                       {p.is_camera_off ? <VideoOffIcon size={15} /> : <VideoOnIcon size={15} />}
                     </span>
                   </>
+                )}
+
+                {showSelfActions && (
+                  <div className={styles.moreWrap}>
+                    <button type="button" className={styles.moreBtn} aria-label="More options for you" onClick={() => setOpenMenuId(menuOpen ? null : p.id)}>
+                      <MoreDotsIcon size={15} />
+                    </button>
+                    {menuOpen && (
+                      <div className={styles.menu} role="menu">
+                        <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                          setOpenMenuId(null);
+                          onToggleSelfMic();
+                        }}>{p.is_muted ? "Unmute" : "Mute"}</button>
+                        <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                          setOpenMenuId(null);
+                          onToggleSelfCamera();
+                        }}>{p.is_camera_off ? "Start Video" : "Stop Video"}</button>
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {showHostActions && (
@@ -222,7 +257,8 @@ export function ParticipantsSidebar({
               </div>
             </div>
           );
-        })}
+          })}
+        </section>
       </div>
 
       <div className={styles.footer}>
@@ -233,6 +269,25 @@ export function ParticipantsSidebar({
           <button type="button" className={styles.footerPillBtn} onClick={onMuteAll}>
             Mute All
           </button>
+        )}
+        {isLocalHost && (
+          <div className={styles.moreWrap}>
+            <button type="button" className={styles.footerPillBtn} onClick={() => setIsMoreOpen((open) => !open)} aria-expanded={isMoreOpen}>
+              More
+            </button>
+            {isMoreOpen && (
+              <div className={`${styles.menu} ${styles.footerMenu}`} role="menu">
+                <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                  setIsMoreOpen(false);
+                  void handleInvite();
+                }}>{inviteCopied ? "Invite copied" : "Copy invite link"}</button>
+                <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                  setIsMoreOpen(false);
+                  onMuteAll();
+                }}>Mute All</button>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </aside>
