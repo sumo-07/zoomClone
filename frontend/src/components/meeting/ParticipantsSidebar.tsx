@@ -24,8 +24,8 @@ interface ParticipantsSidebarProps {
   pinnedParticipantIds: string[];
   isLocalHost: boolean;
   onClose: () => void;
-  onMuteParticipant: (participantId: string) => void;
-  onAskUnmute: (participantId: string) => void;
+  onToggleParticipantMic: (participantId: string) => void;
+  onToggleParticipantCamera: (participantId: string) => void;
   onAskStartVideo: (participantId: string) => void;
   onRemoveParticipant: (participantId: string) => void;
   onMoveToWaitingRoom: (participantId: string) => void;
@@ -56,8 +56,8 @@ export function ParticipantsSidebar({
   pinnedParticipantIds,
   isLocalHost,
   onClose,
-  onMuteParticipant,
-  onAskUnmute,
+  onToggleParticipantMic,
+  onToggleParticipantCamera,
   onAskStartVideo,
   onRemoveParticipant,
   onMoveToWaitingRoom,
@@ -180,24 +180,12 @@ export function ParticipantsSidebar({
               </div>
 
               <div className={styles.rowRight}>
-                {showHostActions && (
-                  <button
-                    type="button"
-                    className={styles.quickMuteBtn}
-                    onClick={() =>
-                      p.is_muted ? onAskUnmute(p.id) : onMuteParticipant(p.id)
-                    }
-                  >
-                    {p.is_muted ? "Ask to unmute" : "Mute"}
-                  </button>
-                )}
-
-                {showSelfActions ? (
+                {showSelfActions || showHostActions ? (
                   <>
-                    <button type="button" className={`${styles.statusIcon} ${p.is_muted ? styles.statusMuted : ""}`} onClick={onToggleSelfMic} aria-label={p.is_muted ? "Unmute your microphone" : "Mute your microphone"} title={p.is_muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={p.is_muted}>
+                    <button type="button" className={`${styles.statusIcon} ${p.is_muted ? styles.statusMuted : ""}`} onClick={isSelf ? onToggleSelfMic : () => onToggleParticipantMic(p.id)} aria-label={p.is_muted ? `Unmute ${isSelf ? "your microphone" : p.name}` : `Mute ${isSelf ? "your microphone" : p.name}`} title={p.is_muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={p.is_muted}>
                       {p.is_muted ? <MicOffIcon size={15} /> : <MicOnIcon size={15} />}
                     </button>
-                    <button type="button" className={`${styles.statusIcon} ${p.is_camera_off ? styles.statusMuted : ""}`} onClick={onToggleSelfCamera} aria-label={p.is_camera_off ? "Turn on your camera" : "Turn off your camera"} title={p.is_camera_off ? "Turn camera on" : "Turn camera off"} aria-pressed={p.is_camera_off}>
+                    <button type="button" className={`${styles.statusIcon} ${p.is_camera_off ? styles.statusMuted : ""}`} onClick={isSelf ? onToggleSelfCamera : () => onToggleParticipantCamera(p.id)} aria-label={p.is_camera_off ? `Turn on ${isSelf ? "your camera" : `${p.name}'s camera`}` : `Turn off ${isSelf ? "your camera" : `${p.name}'s camera`}`} title={p.is_camera_off ? "Turn camera on" : "Turn camera off"} aria-pressed={p.is_camera_off}>
                       {p.is_camera_off ? <VideoOffIcon size={15} /> : <VideoOnIcon size={15} />}
                     </button>
                   </>

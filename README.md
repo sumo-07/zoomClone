@@ -14,7 +14,7 @@ A fullstack Zoom Web App clone featuring real peer-to-peer WebRTC video/audio ca
 - **Zoom-Style Dashboard:** Top navigation bar, live clock & date widget, **New Meeting**, **Join Meeting**, **Schedule Meeting**, **Upcoming Meetings**, and **Recent Meetings**.
 - **Pre-Join Screen:** Live camera preview, display name input, and mic/camera toggles before entering any instant, scheduled, or invite-link meeting.
 - **Real WebRTC Calls:** Browser-to-browser audio/video mesh with screen sharing (`getDisplayMedia` + `replaceTrack`), muted/camera-off indicators, and automatic WebSocket reconnection.
-- **Host Controls:** Mute specific participant (or Mute All), Ask to Unmute, Remove participant, and End Meeting for all, backed by `X-Participant-Id` host verification.
+- **Host Controls:** Toggle a participant's microphone or camera, Mute All, Remove participants, and End Meeting for all, backed by `X-Participant-Id` host verification.
 - **Lifecycle & Auto-End:** Scheduled meetings can be joined early (host starting sets status to `live`), leaving sets `left_at`, and empty rooms auto-end after a 45-second grace period.
 
 ## Database Schema

@@ -90,7 +90,6 @@ export type ControlAction =
   | "mute_all"
   | "remove"
   | "end"
-  | "ask_unmute"
   | "ask_start_video"
   | "admit"
   | "deny"
@@ -116,7 +115,8 @@ export type WSMessageType =
   | "ice-candidate"
   | "participant-updated"
   | "force-mute"
-  | "ask-unmute"
+  | "force-unmute"
+  | "force-video-state"
   | "ask-start-video"
   | "host-changed"
   | "moved-to-waiting-room"
@@ -139,4 +139,5 @@ export interface WSMessage {
   reason?: string;
   role?: string;
   host_token?: string;
+  is_video_on?: boolean;
 }

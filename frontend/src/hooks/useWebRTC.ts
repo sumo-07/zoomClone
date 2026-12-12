@@ -21,7 +21,8 @@ export interface UseWebRTCOptions {
   enabled: boolean;
   isMuted: boolean;
   onForceMute?: () => void;
-  onAskUnmute?: () => void;
+  onForceUnmute?: () => void;
+  onForceVideoState?: (isVideoOn: boolean) => void;
   onAskStartVideo?: () => void;
   onHostChanged?: (role: string, hostToken?: string) => void;
   onMovedToWaitingRoom?: () => void;
@@ -71,7 +72,8 @@ export function useWebRTC({
   enabled,
   isMuted,
   onForceMute,
-  onAskUnmute,
+  onForceUnmute,
+  onForceVideoState,
   onAskStartVideo,
   onHostChanged,
   onMovedToWaitingRoom,
@@ -98,8 +100,8 @@ export function useWebRTC({
   const reconnectAttemptRef = useRef(0);
 
   // Keep latest callbacks in refs so WS listeners never go stale
-  const callbacksRef = useRef({ onForceMute, onAskUnmute, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded });
-  callbacksRef.current = { onForceMute, onAskUnmute, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded };
+  const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded });
+  callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded };
 
   const syncLocalTracksToRoom = useCallback(async (room: Room, stream: MediaStream | null) => {
     if (!stream || room.state !== ConnectionState.Connected) return;
@@ -614,8 +616,12 @@ export function useWebRTC({
             callbacksRef.current.onForceMute?.();
             break;
           }
-          case "ask-unmute": {
-            callbacksRef.current.onAskUnmute?.();
+          case "force-unmute": {
+            callbacksRef.current.onForceUnmute?.();
+            break;
+          }
+          case "force-video-state": {
+            callbacksRef.current.onForceVideoState?.(Boolean(msg.is_video_on));
             break;
           }
           case "ask-start-video": {

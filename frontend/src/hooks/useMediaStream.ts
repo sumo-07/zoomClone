@@ -20,6 +20,7 @@ export interface UseMediaStreamReturn {
   hasVideoTrack: boolean;
   toggleMic: () => boolean;
   toggleCamera: () => boolean;
+  setCameraOff: (off: boolean) => void;
   enableMicrophone: () => Promise<boolean>;
   enableCamera: () => Promise<boolean>;
   setMutedState: (muted: boolean) => void;
@@ -176,6 +177,14 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     return nextOff;
   }, []);
 
+  const setCameraOff = useCallback((off: boolean) => {
+    isCameraOffRef.current = off;
+    setIsCameraOff(off);
+    cameraStreamRef.current?.getVideoTracks().forEach((track) => {
+      track.enabled = !off;
+    });
+  }, []);
+
   const enableMicrophone = useCallback(async (): Promise<boolean> => {
     const acquired = await requestMedia();
     if (!acquired || !cameraStreamRef.current?.getAudioTracks().length) return false;
@@ -270,6 +279,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     hasVideoTrack,
     toggleMic,
     toggleCamera,
+    setCameraOff,
     enableMicrophone,
     enableCamera,
     setMutedState,

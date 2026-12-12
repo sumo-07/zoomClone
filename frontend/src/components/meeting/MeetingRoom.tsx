@@ -34,7 +34,6 @@ export function MeetingRoom({
 }: MeetingRoomProps) {
   const router = useRouter();
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
-  const [askUnmuteOpen, setAskUnmuteOpen] = useState(false);
   const [askStartVideoOpen, setAskStartVideoOpen] = useState(false);
   const [isLocalHost, setIsLocalHost] = useState(localParticipant.is_host);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
@@ -55,9 +54,13 @@ export function MeetingRoom({
     media.setMutedState(true);
   }, [media]);
 
-  const handleAskUnmute = useCallback(() => {
-    setAskUnmuteOpen(true);
-  }, []);
+  const handleForceUnmute = useCallback(() => {
+    media.setMutedState(false);
+  }, [media]);
+
+  const handleForceVideoState = useCallback((isVideoOn: boolean) => {
+    media.setCameraOff(!isVideoOn);
+  }, [media]);
 
   const handleAskStartVideo = useCallback(() => setAskStartVideoOpen(true), []);
   const handleHostChanged = useCallback((role: string, hostToken?: string) => {
@@ -100,7 +103,8 @@ export function MeetingRoom({
     enabled: !terminationNotice,
     isMuted: media.isMuted,
     onForceMute: handleForceMute,
-    onAskUnmute: handleAskUnmute,
+    onForceUnmute: handleForceUnmute,
+    onForceVideoState: handleForceVideoState,
     onAskStartVideo: handleAskStartVideo,
     onHostChanged: handleHostChanged,
     onMovedToWaitingRoom,
@@ -246,18 +250,6 @@ export function MeetingRoom({
     });
   };
 
-  const handleAcceptUnmute = async () => {
-    setAskUnmuteOpen(false);
-    media.setMutedState(false);
-    try {
-      await updateControls(meeting.code, localParticipant.id, {
-        action: "toggle_mute",
-      });
-    } catch {
-      // Non-fatal
-    }
-  };
-
   const handleAcceptStartVideo = async () => {
     setAskStartVideoOpen(false);
     if (!media.hasVideoTrack) {
@@ -272,7 +264,7 @@ export function MeetingRoom({
     }
   };
 
-  const handleHostMuteParticipant = async (targetId: string) => {
+  const handleHostToggleParticipantMic = async (targetId: string) => {
     try {
       await updateControls(meeting.code, localParticipant.id, {
         action: "toggle_mute",
@@ -283,10 +275,10 @@ export function MeetingRoom({
     }
   };
 
-  const handleHostAskUnmute = async (targetId: string) => {
+  const handleHostToggleParticipantCamera = async (targetId: string) => {
     try {
       await updateControls(meeting.code, localParticipant.id, {
-        action: "ask_unmute",
+        action: "toggle_video",
         target_participant_id: targetId,
       });
     } catch {
@@ -388,7 +380,6 @@ export function MeetingRoom({
     isParticipantsOpen ||
     topPopoverOpen ||
     barPopoverOpen ||
-    askUnmuteOpen ||
     isReconnecting ||
     isInitialConnecting;
 
@@ -526,8 +517,8 @@ export function MeetingRoom({
             pinnedParticipantIds={pinnedIds}
             isLocalHost={isLocalHost}
             onClose={() => setIsParticipantsOpen(false)}
-            onMuteParticipant={handleHostMuteParticipant}
-            onAskUnmute={handleHostAskUnmute}
+            onToggleParticipantMic={handleHostToggleParticipantMic}
+            onToggleParticipantCamera={handleHostToggleParticipantCamera}
             onAskStartVideo={handleHostAskStartVideo}
             onRemoveParticipant={handleHostRemoveParticipant}
             onMoveToWaitingRoom={handleMoveToWaitingRoom}
@@ -569,38 +560,6 @@ export function MeetingRoom({
         onPopoverOpenChange={setBarPopoverOpen}
       />
 
-      {askUnmuteOpen && (
-        <div className="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="unmute-prompt-title">
-          <div className="modalDialogDark">
-            <div className="modalHeaderDark">
-              <h2 id="unmute-prompt-title" className="modalTitle">
-                The host would like you to unmute
-              </h2>
-            </div>
-            <div className="modalBody">
-              <p className={styles.promptText}>
-                You can unmute your microphone now or stay muted.
-              </p>
-            </div>
-            <div className="modalFooterDark">
-              <button
-                type="button"
-                className="btn btnGhostDark"
-                onClick={() => setAskUnmuteOpen(false)}
-              >
-                Stay Muted
-              </button>
-              <button
-                type="button"
-                className="btn btnPrimary"
-                onClick={handleAcceptUnmute}
-              >
-                Unmute
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {askStartVideoOpen && (
         <div className="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="video-prompt-title">
           <div className="modalDialogDark">
