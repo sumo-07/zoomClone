@@ -47,6 +47,45 @@
   padding: var(--space-2) 0;
 }
 
+.waitingSection {
+  padding: 12px 0;
+  border-bottom: 1px solid #313235;
+}
+
+.waitingTitle {
+  padding: 0 20px 8px;
+  color: #f7f9fa;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.waitingRow {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 8px 20px 12px;
+}
+
+.waitingActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.admitBtn,
+.denyBtn {
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admitBtn { background: #0d6bde; color: #fff; }
+.admitBtn:hover { background: #0b5fcc; }
+.denyBtn { border: 1px solid #55585e; color: #d8dadd; }
+.denyBtn:hover { background: rgb(255 255 255 / 8%); }
+
 .row {
   position: relative;
   display: flex;

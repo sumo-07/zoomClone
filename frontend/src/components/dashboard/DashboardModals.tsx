@@ -265,7 +265,7 @@ export function ScheduleMeetingModal({
                 <input id="schedule-passcode" className="formInput" value={passcode} maxLength={32} onChange={(e) => setPasscode(e.target.value)} placeholder="Optional custom passcode" />
               </div>
               <label className={styles.checkRow}><input type="checkbox" checked={waitingRoom} onChange={(e) => setWaitingRoom(e.target.checked)} /> Waiting room</label>
-              <span className={styles.helperText}>Waiting room admission controls are not available in this local meeting client yet.</span>
+              <span className={styles.helperText}>Guests wait until you admit them from the Participants panel.</span>
             </div>
           </details>
 

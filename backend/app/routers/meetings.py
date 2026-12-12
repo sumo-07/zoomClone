@@ -132,6 +132,53 @@ def get_meeting(code: str, db: Session = Depends(get_db)) -> MeetingDetailRespon
     return MeetingDetailResponse(meeting=meeting, participants=participants)
 
 
+@router.get("/{code}/waiting-room")
+def get_waiting_room(
+    code: str,
+    x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    db: Session = Depends(get_db),
+) -> list[ParticipantOut]:
+    meeting = _get_meeting_or_404(db, code)
+    host = db.query(Participant).filter(
+        Participant.id == x_participant_id,
+        Participant.meeting_id == meeting.id,
+        Participant.role == "host",
+        Participant.left_at.is_(None),
+        Participant.is_removed.is_(False),
+    ).first()
+    if host is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host privileges required")
+    return db.query(Participant).filter(
+        Participant.meeting_id == meeting.id,
+        Participant.is_waiting.is_(True),
+        Participant.left_at.is_(None),
+        Participant.is_removed.is_(False),
+    ).order_by(Participant.joined_at.asc()).all()
+
+
+@router.get("/{code}/waiting-room/status")
+def get_waiting_room_status(
+    code: str,
+    x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    meeting = _get_meeting_or_404(db, code)
+    participant = db.query(Participant).filter(
+        Participant.id == x_participant_id,
+        Participant.meeting_id == meeting.id,
+        Participant.role != "host",
+    ).first()
+    if participant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    if participant.is_removed:
+        return {"status": "denied"}
+    if meeting.status == "ended":
+        return {"status": "ended"}
+    if participant.left_at is not None:
+        return {"status": "left"}
+    return {"status": "waiting" if participant.is_waiting else "admitted"}
+
+
 @router.delete("/{code}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_meeting(
     code: str,
@@ -179,6 +226,19 @@ def join_meeting(
         .first()
     )
     is_host = has_valid_host_token or (payload.is_host and existing_host is None)
+    existing_participant = None
+    if payload.participant_id:
+        existing_participant = db.query(Participant).filter(
+            Participant.id == payload.participant_id,
+            Participant.meeting_id == meeting.id,
+        ).first()
+        if existing_participant is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+        if existing_participant.is_removed or existing_participant.left_at is not None:
+            raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting request is no longer active")
+        if existing_participant.role == "host" and not has_valid_host_token:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+        is_host = existing_participant.role == "host"
     if meeting.passcode and not is_host and not secrets.compare_digest(
         payload.passcode or "", meeting.passcode
     ):
@@ -195,21 +255,32 @@ def join_meeting(
     if meeting.status == "scheduled" and is_host:
         meeting.status = "live"
 
-    meeting_service.cancel_auto_end_timer(code)
-
-    participant = Participant(
-        meeting_id=meeting.id,
-        display_name=payload.display_name.strip(),
-        role=role,
-        is_muted=payload.is_muted or (meeting.mute_on_entry and not is_host),
-        is_video_on=payload.is_video_on and (meeting.host_video if is_host else meeting.participant_video),
-    )
-    db.add(participant)
-    db.commit()
+    if existing_participant is None:
+        participant = Participant(
+            meeting_id=meeting.id,
+            display_name=payload.display_name.strip(),
+            role=role,
+            is_muted=payload.is_muted or (meeting.mute_on_entry and not is_host),
+            is_video_on=payload.is_video_on and (meeting.host_video if is_host else meeting.participant_video),
+            is_waiting=meeting.waiting_room and not is_host,
+        )
+        db.add(participant)
+        db.commit()
+    else:
+        participant = existing_participant
     db.refresh(meeting)
     db.refresh(participant)
 
     participants = meeting_service.get_active_participants(db, meeting.id)
+    if participant.is_waiting:
+        return JoinMeetingResponse(
+            participant_id=participant.id,
+            role=role,
+            participant=participant,
+            meeting=meeting,
+            participants=participants,
+        )
+    meeting_service.cancel_auto_end_timer(code)
     livekit_token = create_livekit_token(
         meeting_code=code,
         participant_id=participant.id,
@@ -220,6 +291,7 @@ def join_meeting(
     return JoinMeetingResponse(
         participant_id=participant.id,
         role=role,
+        participant=participant,
         meeting=meeting,
         participants=participants,
         livekit_url=livekit_url,
@@ -253,7 +325,7 @@ async def update_controls(
     action = payload.action
     target_id = payload.target_participant_id
     is_other_target = target_id is not None and target_id != caller.id
-    requires_host = action in {"mute_all", "remove", "end", "ask_unmute"} or (
+    requires_host = action in {"mute_all", "remove", "end", "ask_unmute", "admit", "deny"} or (
         action == "toggle_mute" and is_other_target
     )
     if requires_host and caller.role != "host":
@@ -365,6 +437,33 @@ async def update_controls(
             code, {"type": "peer-left", "participant_id": target.id}
         )
         return {"status": "ok", "removed_id": target.id}
+
+    if action in {"admit", "deny"}:
+        if not target_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target required")
+        target = db.query(Participant).filter(
+            Participant.id == target_id,
+            Participant.meeting_id == meeting.id,
+            Participant.is_waiting.is_(True),
+            Participant.left_at.is_(None),
+            Participant.is_removed.is_(False),
+        ).first()
+        if target is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Waiting participant not found")
+        if action == "admit":
+            target.is_waiting = False
+            db.commit()
+            db.refresh(target)
+            return {"status": "admitted", "participant": _participant_payload(target)}
+
+        target.is_removed = True
+        target.left_at = datetime.now(timezone.utc)
+        db.commit()
+        await ws_manager.send_to_peer(
+            code, target.id, {"type": "removed", "participant_id": target.id}
+        )
+        ws_manager.disconnect(code, target.id)
+        return {"status": "denied", "participant_id": target.id}
 
     # action == "end"
     now = datetime.now(timezone.utc)
