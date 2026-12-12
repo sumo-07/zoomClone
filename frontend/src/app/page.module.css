@@ -2,7 +2,7 @@
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background-color: #F7F9FA;
+  background-color: #F1F4F6;
 }
 
 .shell {
@@ -14,17 +14,17 @@
 .canvasArea {
   flex: 1;
   min-width: 0;
-  padding: 8px 14px 14px 4px;
+  padding: 6px 8px 8px 0;
   display: flex;
 }
 
 .canvas {
   width: 100%;
-  min-height: calc(100dvh - 74px);
+  min-height: calc(100dvh - 78px);
   background-color: #FFFFFF;
-  border: 1px solid #E4E7EC;
-  border-radius: 14px;
-  padding: 36px 24px 44px;
+  border: 1px solid #DFE3E8;
+  border-radius: 12px;
+  padding: 48px 24px 44px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -61,23 +61,25 @@
 }
 
 .quickPills {
+  width: 100%;
+  max-width: 600px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 16px;
 }
 
 .quickPill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 15px 0 7px;
+  gap: 12px;
+  width: 189px;
+  height: 56px;
+  padding: 0 16px;
   background-color: #FFFFFF;
-  border: 1px solid #E4E7EC;
-  border-radius: 9999px;
-  box-shadow: 0 1px 2px rgba(19, 22, 25, 0.04);
+  border: 1px solid #DFE3E8;
+  border-radius: 16px;
   transition: background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -87,16 +89,16 @@
 }
 
 .quickPillActive {
-  border-color: #C2DBFF;
-  background-color: #F6FAFF;
+  border-color: #A8CCF8;
+  background-color: #F2F8FF;
 }
 
 .pillCircle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   border-radius: 9999px;
   flex-shrink: 0;
 }

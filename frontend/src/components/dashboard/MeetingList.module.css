@@ -1,26 +1,21 @@
 .card {
   width: 100%;
-  max-width: 540px;
+  max-width: 600px;
   background-color: #FFFFFF;
-  border: 1px solid #E4E7EC;
-  border-radius: 12px;
+  border: 1px solid #EDEDF4;
+  border-radius: 8px;
 }
 
 .header {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 18px 10px;
-}
-
-.headerSpacer {
-  min-width: 0;
+  justify-content: center;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid #EDEDF4;
 }
 
 .datePickerWrap {
   position: relative;
-  justify-self: center;
 }
 
 .dateTrigger {
@@ -37,14 +32,14 @@
 }
 
 .dateHeading {
-  font-size: 16px;
-  font-weight: 700;
-  color: #1C1D20;
+  font-size: 15px;
+  font-weight: 600;
+  color: #232333;
   letter-spacing: -0.01em;
 }
 
 .dateChevron {
-  color: #525965;
+  color: #555B62;
   transition: transform var(--transition-fast);
 }
 
@@ -54,54 +49,35 @@
 
 .calendarPopover {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 10px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
-  width: 264px;
+  width: 268px;
   padding: 14px;
   background-color: #FFFFFF;
-  border: 1px solid #E2E5EB;
+  border: 1px solid #DFE3E8;
   border-radius: 12px;
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 12px 32px rgba(19, 22, 25, 0.14);
 }
 
-.segmented {
-  justify-self: end;
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  background-color: #F1F4F7;
-  border-radius: 9999px;
-  gap: 2px;
-}
-
-.segBtn {
-  padding: 4px 11px;
-  border-radius: 9999px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #525965;
-  transition: background-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
-}
-
-.segBtn:hover {
-  color: #1C1D20;
-}
-
-.segBtnActive {
+.popoverCaret {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
   background-color: #FFFFFF;
-  color: #0E71EB;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(19, 22, 25, 0.08);
+  border-left: 1px solid #DFE3E8;
+  border-top: 1px solid #DFE3E8;
+  transform: translateX(-50%) rotate(45deg);
 }
 
 .subBar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 18px 12px;
-  border-bottom: 1px solid #EEF0F4;
+  padding: 12px 18px 10px;
 }
 
 .subBarLeft {
@@ -111,13 +87,16 @@
 }
 
 .todayPill {
-  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
   padding: 0 12px;
   border-radius: 9999px;
-  border: 1px solid #D8DCE3;
+  border: 1px solid #DFE3E8;
   background-color: #FFFFFF;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   color: #232333;
   transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
@@ -128,52 +107,40 @@
 }
 
 .pillActive {
-  border-color: #0E71EB;
-  background-color: #EAF2FF;
-  color: #0E71EB;
+  border-color: #0D6BDE;
+  background-color: #F2F8FF;
+  color: #0D6BDE;
 }
 
 .pillActive:hover {
-  background-color: #DCE9FF;
-  border-color: #0E71EB;
+  background-color: #E3EFFD;
+  border-color: #0D6BDE;
 }
 
 .arrowGroup {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .arrowBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 9999px;
-  color: #6E727C;
+  color: #555B62;
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .arrowBtn:hover {
-  background-color: #F1F4F7;
-  color: #1C1D20;
+  background-color: #F1F4F6;
+  color: #232333;
 }
 
-.arrowBtnBlue {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 9999px;
-  background-color: #EAF2FF;
-  color: #0E71EB;
-  transition: background-color var(--transition-fast);
-}
-
-.arrowBtnBlue:hover {
-  background-color: #DCE9FF;
+.moreWrap {
+  position: relative;
 }
 
 .moreBtn {
@@ -183,17 +150,79 @@
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  color: #6E727C;
+  color: #555B62;
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
-.moreBtn:hover {
-  background-color: #F1F4F7;
-  color: #1C1D20;
+.moreBtn:hover,
+.moreBtnActive {
+  background-color: #F1F4F6;
+  color: #232333;
+}
+
+.moreMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 45;
+  width: 224px;
+  padding: 6px;
+  background-color: #FFFFFF;
+  border: 1px solid #DFE3E8;
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(19, 22, 25, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.moreSectionLabel {
+  padding: 5px 10px 3px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6E7680;
+}
+
+.moreMenuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #232333;
+  text-align: left;
+  transition: background-color var(--transition-fast);
+}
+
+.moreMenuItem:hover {
+  background-color: #F2F8FF;
+}
+
+.moreItemWithIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menuCheck {
+  color: #0D6BDE;
+  flex-shrink: 0;
+}
+
+.moreDivider {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: #EDEDF4;
 }
 
 .body {
-  padding: 12px 14px 14px;
+  padding: 4px 18px 18px;
 }
 
 .list {
@@ -203,30 +232,25 @@
 }
 
 .meetingItem {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid #EBEEF3;
-  border-radius: 10px;
-  background-color: #FAFBFD;
+  padding: 14px 16px;
+  border: 1px solid #DFE3E8;
+  border-radius: 12px;
+  background-color: #FFFFFF;
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
 
 .meetingItem:hover {
-  border-color: #D4DAE3;
-  background-color: #FFFFFF;
+  border-color: #C2C8D2;
 }
 
 .meetingItemHighlight {
-  background-color: #F0F6FF;
-  border-color: #C2DBFF;
+  background-color: #F2F8FF;
+  border-color: #A8CCF8;
 }
 
 .meetingItemHighlight:hover {
-  background-color: #E7F1FF;
-  border-color: #A8CCFF;
+  background-color: #EAF3FE;
+  border-color: #8FC0F6;
 }
 
 .info {
@@ -244,8 +268,8 @@
 
 .title {
   font-size: 14px;
-  font-weight: 700;
-  color: #1C1D20;
+  font-weight: 600;
+  color: #222325;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -254,64 +278,38 @@
 .urgentLabel {
   font-size: 12px;
   font-weight: 600;
-  color: #E02828;
-  flex-shrink: 0;
+  color: #D93025;
 }
 
 .timeRow {
+  font-size: 12.5px;
+  color: #555B62;
+}
+
+.hostRow {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   font-size: 12.5px;
-  color: #525965;
+  color: #555B62;
 }
 
 .dot {
   color: #9AA1AE;
 }
 
-.idRow {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: #6E727C;
-}
-
 .meetingId {
   font-family: var(--font-mono);
-  font-weight: 600;
-  color: #232333;
+  font-size: 12px;
+  color: #6E7680;
 }
 
 .actions {
+  margin-top: 8px;
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
-}
-
-.copyBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 9999px;
-  border: 1px solid transparent;
-  background-color: transparent;
-  color: #525965;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
-}
-
-.copyBtn:hover {
-  background-color: rgba(255, 255, 255, 0.85);
-  border-color: #D0D7E2;
-  color: #1C1D20;
 }
 
 .startBtn {
@@ -319,11 +317,11 @@
   align-items: center;
   justify-content: center;
   height: 30px;
-  padding: 0 16px;
-  border-radius: 9999px;
-  background-color: #0E71EB;
+  padding: 0 18px;
+  border-radius: 999px;
+  background-color: #0D6BDE;
   color: #FFFFFF;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   transition: background-color var(--transition-fast);
@@ -338,11 +336,11 @@
   align-items: center;
   justify-content: center;
   height: 30px;
-  padding: 0 16px;
-  border-radius: 9999px;
-  background-color: #EAF2FF;
-  color: #0E71EB;
-  font-size: 12.5px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background-color: #EBF3FE;
+  color: #0D6BDE;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   transition: background-color var(--transition-fast);
@@ -352,11 +350,33 @@
   background-color: #DCE9FF;
 }
 
+.copyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: #555B62;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.copyBtn:hover {
+  background-color: rgba(255, 255, 255, 0.85);
+  border-color: #DFE3E8;
+  color: #232333;
+}
+
 .emptyState {
   padding: 28px 16px;
   text-align: center;
   font-size: 13px;
-  color: #6E727C;
+  color: #6E7680;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -366,7 +386,7 @@
 .showAllLink {
   font-size: 12.5px;
   font-weight: 600;
-  color: #0E71EB;
+  color: #0D6BDE;
 }
 
 .showAllLink:hover {
@@ -374,32 +394,19 @@
 }
 
 @media (max-width: 560px) {
-  .header {
-    display: flex;
-    justify-content: space-between;
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-  .headerSpacer {
-    display: none;
-  }
-  .datePickerWrap {
-    justify-self: auto;
-  }
   .calendarPopover {
     left: 0;
     transform: none;
+  }
+  .popoverCaret {
+    left: 48px;
   }
   .subBar {
     padding-left: 14px;
     padding-right: 14px;
   }
-  .meetingItem {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .actions {
-    width: 100%;
-    justify-content: flex-end;
+  .body {
+    padding-left: 14px;
+    padding-right: 14px;
   }
 }

@@ -40,6 +40,7 @@ export default function DashboardPage() {
 
   const [showJoinModal, setShowJoinModal] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [scheduleInitialDate, setScheduleInitialDate] = useState<Date | null>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
 
   const fetchMeetings = useCallback(async () => {
@@ -71,13 +72,15 @@ export default function DashboardPage() {
     router.push(`/meeting/${encodeURIComponent(code)}${query}`);
   };
 
-  const handleNewMeeting = async () => {
+  const handleNewMeeting = async (usePmi?: boolean) => {
     if (isCreating) return;
     setIsCreating(true);
     setError(null);
     try {
       const meeting = await createMeeting({
-        title: "Alex Morgan's Zoom Meeting",
+        title: usePmi
+          ? "Alex Morgan's Personal Meeting Room"
+          : "Alex Morgan's Zoom Meeting",
         host_name: "Alex Morgan",
         is_instant: true,
       });
@@ -120,6 +123,8 @@ export default function DashboardPage() {
       <Navbar
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        meetings={meetings}
+        onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
         onNavigateBack={() => setActiveSection("home")}
         onNavigateForward={() => setActiveSection("calendar")}
         onHistoryClick={() => {
@@ -212,7 +217,11 @@ export default function DashboardPage() {
                   isLoading={isLoading}
                   searchQuery={searchQuery}
                   onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
-                  onScheduleClick={() => setShowScheduleModal(true)}
+                  onScheduleClick={() => {
+                    setScheduleInitialDate(null);
+                    setShowScheduleModal(true);
+                  }}
+                  onRefresh={fetchMeetings}
                 />
               </div>
             )}
@@ -235,7 +244,10 @@ export default function DashboardPage() {
                 isLoading={isLoading}
                 onRefresh={fetchMeetings}
                 onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
-                onScheduleClick={() => setShowScheduleModal(true)}
+                onScheduleClick={(initialDate) => {
+                  setScheduleInitialDate(initialDate ?? null);
+                  setShowScheduleModal(true);
+                }}
               />
             )}
 
@@ -278,9 +290,14 @@ export default function DashboardPage() {
 
       {showScheduleModal && (
         <ScheduleMeetingModal
-          onClose={() => setShowScheduleModal(false)}
+          initialDate={scheduleInitialDate}
+          onClose={() => {
+            setShowScheduleModal(false);
+            setScheduleInitialDate(null);
+          }}
           onScheduled={(meeting) => {
             setShowScheduleModal(false);
+            setScheduleInitialDate(null);
             setMeetings((prev) => [meeting, ...prev]);
           }}
         />

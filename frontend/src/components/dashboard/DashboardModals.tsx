@@ -90,12 +90,21 @@ export function JoinMeetingModal({ onClose, onJoin }: JoinModalProps) {
 interface ScheduleModalProps {
   onClose: () => void;
   onScheduled: (meeting: Meeting) => void;
+  initialDate?: Date | null;
 }
 
-export function ScheduleMeetingModal({ onClose, onScheduled }: ScheduleModalProps) {
+export function ScheduleMeetingModal({
+  onClose,
+  onScheduled,
+  initialDate,
+}: ScheduleModalProps) {
   const defaultDate = () => {
-    const d = new Date(Date.now() + 60 * 60 * 1000);
-    d.setMinutes(0, 0, 0);
+    const d = initialDate
+      ? new Date(initialDate)
+      : new Date(Date.now() + 60 * 60 * 1000);
+    if (!initialDate) {
+      d.setMinutes(0, 0, 0);
+    }
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };

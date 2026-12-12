@@ -2,12 +2,14 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
   MoreDotsIcon,
+  RefreshIcon,
 } from "@/components/Icons";
 import { MiniCalendar } from "@/components/dashboard/MiniCalendar";
 import {
@@ -34,6 +36,7 @@ interface MeetingListProps {
   searchQuery?: string;
   onJoinOrStart: (code: string) => void;
   onScheduleClick?: () => void;
+  onRefresh?: () => Promise<void> | void;
 }
 
 export function MeetingList({
@@ -45,14 +48,21 @@ export function MeetingList({
   searchQuery = "",
   onJoinOrStart,
   onScheduleClick,
+  onRefresh,
 }: MeetingListProps) {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
   const [filterByDate, setFilterByDate] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [hostedByYouOnly, setHostedByYouOnly] = useState(false);
+  const [withRecordingsOnly, setWithRecordingsOnly] = useState(false);
+  const [withSummaryOnly, setWithSummaryOnly] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [nowMs, setNowMs] = useState(0);
+
   const pickerRef = useRef<HTMLDivElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -62,20 +72,22 @@ export function MeetingList({
   }, []);
 
   useEffect(() => {
-    if (!showCalendar) return;
+    if (!showCalendar && !showMoreMenu) return;
 
     const handlePointerDown = (event: MouseEvent) => {
-      if (
-        pickerRef.current &&
-        !pickerRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node;
+      if (showCalendar && pickerRef.current && !pickerRef.current.contains(target)) {
         setShowCalendar(false);
+      }
+      if (showMoreMenu && moreMenuRef.current && !moreMenuRef.current.contains(target)) {
+        setShowMoreMenu(false);
       }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setShowCalendar(false);
+        setShowMoreMenu(false);
       }
     };
 
@@ -85,7 +97,7 @@ export function MeetingList({
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [showCalendar]);
+  }, [showCalendar, showMoreMenu]);
 
   const markedDates = useMemo(() => {
     const keys = new Set<string>();
@@ -100,12 +112,27 @@ export function MeetingList({
     activeTab === "upcoming" ? upcomingMeetings : recentMeetings;
 
   const meetings = useMemo(() => {
-    if (!filterByDate) return tabMeetings;
     return tabMeetings.filter((m) => {
-      const d = getMeetingDate(m);
-      return d ? isSameDay(d, selectedDate) : false;
+      if (filterByDate) {
+        const d = getMeetingDate(m);
+        if (!d || !isSameDay(d, selectedDate)) return false;
+      }
+      if (hostedByYouOnly) {
+        const host = (m.host_name ?? "Alex Morgan").toLowerCase();
+        if (!host.includes("alex")) return false;
+      }
+      if (withRecordingsOnly && m.status !== "ended") return false;
+      if (withSummaryOnly && m.status !== "ended") return false;
+      return true;
     });
-  }, [tabMeetings, filterByDate, selectedDate]);
+  }, [
+    tabMeetings,
+    filterByDate,
+    selectedDate,
+    hostedByYouOnly,
+    withRecordingsOnly,
+    withSummaryOnly,
+  ]);
 
   const dateLabel = mounted ? formatDateHeaderLabel(selectedDate) : "Today";
   const isTodaySelected = mounted && isSameDay(selectedDate, new Date());
@@ -152,10 +179,8 @@ export function MeetingList({
           : "No recent meetings yet.";
 
   return (
-    <section className={styles.card} aria-label="Meetings">
+    <section className={styles.card} aria-label="Today's agenda">
       <div className={styles.header}>
-        <div className={styles.headerSpacer} aria-hidden="true" />
-
         <div className={styles.datePickerWrap} ref={pickerRef}>
           <button
             type="button"
@@ -177,6 +202,7 @@ export function MeetingList({
               role="dialog"
               aria-label="Choose date"
             >
+              <span className={styles.popoverCaret} aria-hidden="true" />
               <MiniCalendar
                 selectedDate={selectedDate}
                 onSelectDate={handleSelectDate}
@@ -184,27 +210,6 @@ export function MeetingList({
               />
             </div>
           )}
-        </div>
-
-        <div className={styles.segmented} role="tablist" aria-label="Meeting status">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "upcoming"}
-            className={`${styles.segBtn} ${activeTab === "upcoming" ? styles.segBtnActive : ""}`}
-            onClick={() => onTabChange("upcoming")}
-          >
-            Upcoming
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "recent"}
-            className={`${styles.segBtn} ${activeTab === "recent" ? styles.segBtnActive : ""}`}
-            onClick={() => onTabChange("recent")}
-          >
-            Recent
-          </button>
         </div>
       </div>
 
@@ -216,7 +221,8 @@ export function MeetingList({
             onClick={handleTodayClick}
             title={filterByDate && isTodaySelected ? "Show all meetings" : "Filter to today"}
           >
-            Today
+            <CalendarIcon size={13} />
+            <span>Today</span>
           </button>
           <div className={styles.arrowGroup}>
             <button
@@ -230,7 +236,7 @@ export function MeetingList({
             </button>
             <button
               type="button"
-              className={styles.arrowBtnBlue}
+              className={styles.arrowBtn}
               onClick={() => handleStepDay(1)}
               aria-label="Next day"
               title="Next day"
@@ -240,15 +246,115 @@ export function MeetingList({
           </div>
         </div>
 
-        <button
-          type="button"
-          className={styles.moreBtn}
-          onClick={onScheduleClick}
-          aria-label="Schedule a meeting"
-          title="Schedule a meeting"
-        >
-          <MoreDotsIcon size={16} />
-        </button>
+        <div className={styles.moreWrap} ref={moreMenuRef}>
+          <button
+            type="button"
+            className={`${styles.moreBtn} ${showMoreMenu ? styles.moreBtnActive : ""}`}
+            onClick={() => setShowMoreMenu((prev) => !prev)}
+            aria-expanded={showMoreMenu}
+            aria-haspopup="menu"
+            aria-label="More calendar actions"
+            title="More calendar actions"
+          >
+            <MoreDotsIcon size={16} />
+          </button>
+
+          {showMoreMenu && (
+            <div className={styles.moreMenu} role="menu" aria-label="More calendar actions">
+              <div className={styles.moreSectionLabel}>View</div>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={activeTab === "upcoming"}
+                className={styles.moreMenuItem}
+                onClick={() => {
+                  onTabChange("upcoming");
+                  setShowMoreMenu(false);
+                }}
+              >
+                <span>Upcoming</span>
+                {activeTab === "upcoming" && <CheckIcon size={14} className={styles.menuCheck} />}
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={activeTab === "recent"}
+                className={styles.moreMenuItem}
+                onClick={() => {
+                  onTabChange("recent");
+                  setShowMoreMenu(false);
+                }}
+              >
+                <span>Recent</span>
+                {activeTab === "recent" && <CheckIcon size={14} className={styles.menuCheck} />}
+              </button>
+
+              <div className={styles.moreDivider} />
+              <div className={styles.moreSectionLabel}>Filter</div>
+
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={hostedByYouOnly}
+                className={styles.moreMenuItem}
+                onClick={() => setHostedByYouOnly((prev) => !prev)}
+              >
+                <span>Hosted by you</span>
+                {hostedByYouOnly && <CheckIcon size={14} className={styles.menuCheck} />}
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={withRecordingsOnly}
+                className={styles.moreMenuItem}
+                onClick={() => setWithRecordingsOnly((prev) => !prev)}
+              >
+                <span>With cloud recordings</span>
+                {withRecordingsOnly && <CheckIcon size={14} className={styles.menuCheck} />}
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={withSummaryOnly}
+                className={styles.moreMenuItem}
+                onClick={() => setWithSummaryOnly((prev) => !prev)}
+              >
+                <span>With meeting summary</span>
+                {withSummaryOnly && <CheckIcon size={14} className={styles.menuCheck} />}
+              </button>
+
+              <div className={styles.moreDivider} />
+
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.moreMenuItem}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  onRefresh?.();
+                }}
+              >
+                <span className={styles.moreItemWithIcon}>
+                  <RefreshIcon size={14} />
+                  <span>Refresh</span>
+                </span>
+              </button>
+              {onScheduleClick && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={styles.moreMenuItem}
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    onScheduleClick();
+                  }}
+                >
+                  <span>Schedule a meeting</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className={styles.body}>
@@ -303,10 +409,11 @@ export function MeetingList({
                   <div className={styles.info}>
                     <div className={styles.titleRow}>
                       <span className={styles.title}>{meeting.title}</span>
-                      {urgentLabel && (
-                        <span className={styles.urgentLabel}>{urgentLabel}</span>
-                      )}
                     </div>
+
+                    {urgentLabel && (
+                      <span className={styles.urgentLabel}>{urgentLabel}</span>
+                    )}
 
                     <div className={styles.timeRow}>
                       <span>
@@ -315,46 +422,45 @@ export function MeetingList({
                           meeting.duration_minutes
                         )}
                       </span>
-                      <span className={styles.dot}>&middot;</span>
-                      <span>Host: {hostName}</span>
                     </div>
 
-                    <div className={styles.idRow}>
-                      <span>Meeting ID:</span>
+                    <div className={styles.hostRow}>
+                      <span>Host: {hostName}</span>
+                      <span className={styles.dot}>&middot;</span>
                       <span className={styles.meetingId}>
-                        {formatMeetingCode(meeting.code)}
+                        ID: {formatMeetingCode(meeting.code)}
                       </span>
                     </div>
-                  </div>
 
-                  <div className={styles.actions}>
-                    <button
-                      type="button"
-                      className={styles.copyBtn}
-                      onClick={() => handleCopy(meeting.code)}
-                      title="Copy Invite"
-                    >
-                      {isCopied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-                      <span>{isCopied ? "Copied" : "Copy Invite"}</span>
-                    </button>
+                    <div className={styles.actions}>
+                      {!isEnded ? (
+                        <button
+                          type="button"
+                          className={styles.startBtn}
+                          onClick={() => onJoinOrStart(meeting.code)}
+                        >
+                          {isActive ? "Join" : "Start"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.rejoinBtn}
+                          onClick={() => onJoinOrStart(meeting.code)}
+                        >
+                          Join
+                        </button>
+                      )}
 
-                    {!isEnded ? (
                       <button
                         type="button"
-                        className={styles.startBtn}
-                        onClick={() => onJoinOrStart(meeting.code)}
+                        className={styles.copyBtn}
+                        onClick={() => handleCopy(meeting.code)}
+                        title="Copy Invite"
                       >
-                        {isActive ? "Join" : "Start"}
+                        {isCopied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                        <span>{isCopied ? "Copied" : "Copy Invite"}</span>
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className={styles.rejoinBtn}
-                        onClick={() => onJoinOrStart(meeting.code)}
-                      >
-                        Join
-                      </button>
-                    )}
+                    </div>
                   </div>
                 </article>
               );

@@ -1,19 +1,19 @@
 .rail {
-  width: 68px;
+  width: 80px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 6px 14px;
-  background-color: #F7F9FA;
+  padding: 6px 4px 12px;
+  background-color: #F1F4F6;
 }
 
 .topGroup {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
 }
 
@@ -30,29 +30,29 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  width: 56px;
-  padding: 7px 4px;
-  border-radius: 10px;
+  width: 72px;
+  height: 56px;
+  padding: 6px 4px;
+  border-radius: 8px;
   border: 1px solid transparent;
-  color: #555C68;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+  color: #6E7680;
+  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .item:hover {
-  background-color: #EDF1F5;
-  color: #1C1D20;
+  background-color: #E7ECF0;
+  color: #222325;
 }
 
 .itemActive {
   background-color: #FFFFFF;
-  color: #0E71EB;
-  border-color: #E4E7EC;
-  box-shadow: 0 1px 3px rgba(19, 22, 25, 0.08);
+  color: #222325;
+  border-color: #0D6BDE;
 }
 
 .itemActive:hover {
   background-color: #FFFFFF;
-  color: #0E71EB;
+  color: #222325;
 }
 
 .iconWrap {

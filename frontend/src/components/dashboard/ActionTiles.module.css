@@ -2,8 +2,22 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: 24px;
+  gap: 32px;
   flex-wrap: wrap;
+}
+
+.newMeetingWrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.splitTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
 .tileBtn {
@@ -11,9 +25,8 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  width: 84px;
-  padding: 4px 2px;
-  border-radius: 12px;
+  padding: 2px;
+  border-radius: 14px;
   transition: transform var(--transition-fast);
 }
 
@@ -36,7 +49,7 @@
   justify-content: center;
   width: 56px;
   height: 56px;
-  border-radius: 16px;
+  border-radius: 20px;
   color: #FFFFFF;
   transition: background-color var(--transition-fast), box-shadow var(--transition-fast);
 }
@@ -59,28 +72,117 @@
   background-color: #0B5FCC;
 }
 
-.label,
-.labelWithCaret {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  font-size: 12.5px;
+.label {
+  font-size: 13px;
   font-weight: 500;
-  color: #232333;
+  color: #555B62;
   white-space: nowrap;
 }
 
-.caret {
-  color: #525965;
-  margin-top: 1px;
+.splitLabelRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.splitTextBtn {
+  font-size: 13px;
+  font-weight: 500;
+  color: #555B62;
+  white-space: nowrap;
+}
+
+.splitTextBtn:hover:not(:disabled) {
+  color: #232333;
+}
+
+.splitCaretBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background-color: #F1F4F6;
+  color: #555B62;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.splitCaretBtn:hover {
+  background-color: #DFE3E8;
+  color: #232333;
+}
+
+.pmiPopover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: 280px;
+  padding: 12px;
+  background-color: #FFFFFF;
+  border: 1px solid #DFE3E8;
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(19, 22, 25, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pmiCheckRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pmiCheckRow:hover {
+  background-color: #F7F9FB;
+}
+
+.pmiCheckbox {
+  width: 16px;
+  height: 16px;
+  accent-color: #0E71EB;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pmiCheckLabel {
+  font-size: 13px;
+  font-weight: 500;
+  color: #232333;
+}
+
+.pmiNumberRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 8px 32px;
+  border-radius: 8px;
+  color: #232333;
+  transition: background-color var(--transition-fast);
+}
+
+.pmiNumberRow:hover {
+  background-color: #F2F8FF;
+}
+
+.pmiNumber {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #232333;
+}
+
+.pmiArrow {
+  color: #555B62;
 }
 
 @media (max-width: 560px) {
   .row {
-    gap: 14px;
-  }
-  .tileBtn {
-    width: 72px;
+    gap: 18px;
   }
 }
