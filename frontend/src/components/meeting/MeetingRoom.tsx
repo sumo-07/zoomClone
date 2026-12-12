@@ -12,7 +12,15 @@ import { ParticipantsSidebar } from "./ParticipantsSidebar";
 import { MeetingChatPanel } from "./MeetingChatPanel";
 import { FloatingReactions } from "./FloatingReactions";
 import { VideoGrid } from "./VideoGrid";
-import { CloseIcon } from "@/components/Icons";
+import {
+  CloseIcon,
+  FullscreenIcon,
+  MicOffIcon,
+  MicOnIcon,
+  VideoOffIcon,
+  VideoOnIcon,
+} from "@/components/Icons";
+import { getInitials } from "@/lib/meeting";
 import styles from "./MeetingRoom.module.css";
 
 interface MeetingRoomProps {
@@ -23,6 +31,9 @@ interface MeetingRoomProps {
   livekitToken?: string | null;
   participantToken: string;
   media: UseMediaStreamReturn;
+  isMinimized?: boolean;
+  onRestore?: () => void;
+  onSessionEnded?: () => void;
   onMovedToWaitingRoom: () => void;
 }
 
@@ -34,6 +45,9 @@ export function MeetingRoom({
   livekitToken,
   participantToken,
   media,
+  isMinimized = false,
+  onRestore,
+  onSessionEnded,
   onMovedToWaitingRoom,
 }: MeetingRoomProps) {
   const router = useRouter();
@@ -73,6 +87,7 @@ export function MeetingRoom({
   const [waitingNotifications, setWaitingNotifications] = useState<Participant[]>([]);
   const seenWaitingIdsRef = useRef<Set<string> | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pipVideoRef = useRef<HTMLVideoElement | null>(null);
   const chatPopoutChannelRef = useRef<BroadcastChannel | null>(null);
   const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const reactionPositionRef = useRef(0);
@@ -609,6 +624,7 @@ export function MeetingRoom({
     } catch {
       // Proceed to dashboard regardless
     }
+    onSessionEnded?.();
     router.push("/");
   };
 
@@ -620,6 +636,7 @@ export function MeetingRoom({
     }
     disconnect();
     media.stopAllTracks();
+    onSessionEnded?.();
     router.push("/");
   };
 
@@ -653,6 +670,43 @@ export function MeetingRoom({
     };
   }, [resetHideTimer]);
 
+  useEffect(() => {
+    if (terminationNotice && isMinimized) {
+      onRestore?.();
+    }
+  }, [terminationNotice, isMinimized, onRestore]);
+
+  const pipParticipant = useMemo(() => {
+    const screenSharer = displayParticipants.find((p) => p.is_screen_sharing);
+    if (screenSharer) return screenSharer;
+    const unmutedRemote = displayParticipants.find(
+      (p) => p.id !== localParticipant.id && !p.is_muted
+    );
+    if (unmutedRemote) return unmutedRemote;
+    const firstRemote = displayParticipants.find((p) => p.id !== localParticipant.id);
+    if (firstRemote) return firstRemote;
+    return displayParticipants.find((p) => p.id === localParticipant.id) ?? localParticipant;
+  }, [displayParticipants, localParticipant]);
+
+  const pipStream =
+    pipParticipant.id === localParticipant.id
+      ? media.stream
+      : (remoteStreams[pipParticipant.id] ?? null);
+
+  const hasPipVideoTrack = Boolean(
+    pipStream && pipStream.getVideoTracks().some((t) => t.readyState === "live")
+  );
+  const showPipVideo =
+    hasPipVideoTrack &&
+    (!pipParticipant.is_camera_off || Boolean(pipParticipant.is_screen_sharing));
+
+  useEffect(() => {
+    const el = pipVideoRef.current;
+    if (isMinimized && el && pipStream && el.srcObject !== pipStream) {
+      el.srcObject = pipStream;
+    }
+  }, [isMinimized, pipStream, showPipVideo]);
+
   if (terminationNotice) {
     return (
       <div className={styles.endedCard}>
@@ -662,9 +716,79 @@ export function MeetingRoom({
           <button
             type="button"
             className="btn btnPrimary"
-            onClick={() => router.push("/")}
+            onClick={() => {
+              onSessionEnded?.();
+              router.push("/");
+            }}
           >
             Return to Home
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (isMinimized) {
+    const isPipLocal = pipParticipant.id === localParticipant.id;
+    const pipVideoClass = [
+      styles.pipVideo,
+      isPipLocal && !pipParticipant.is_screen_sharing ? styles.pipVideoMirrored : "",
+      pipParticipant.is_screen_sharing ? styles.pipVideoContain : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    return (
+      <div className={styles.pipRoot} aria-label="Minimized meeting window">
+        {showPipVideo ? (
+          <video
+            ref={pipVideoRef}
+            className={pipVideoClass}
+            autoPlay
+            muted={isPipLocal || pipParticipant.is_muted}
+            playsInline
+          />
+        ) : (
+          <div className={styles.pipAvatarWrap}>
+            <span className={styles.pipAvatar}>{getInitials(pipParticipant.name)}</span>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className={styles.pipExitBtn}
+          onClick={() => onRestore?.()}
+          aria-label="Exit Minimize"
+          title="Exit Minimize"
+        >
+          <FullscreenIcon size={13} />
+        </button>
+
+        <div className={styles.pipNamePill}>
+          {pipParticipant.is_muted && (
+            <MicOffIcon size={10} className={styles.pipMuteIcon} />
+          )}
+          <span className={styles.pipNameText}>{pipParticipant.name}</span>
+        </div>
+
+        <div className={styles.pipControlsBar}>
+          <button
+            type="button"
+            className={`${styles.pipControlBtn} ${media.isMuted ? styles.pipControlBtnOff : ""}`}
+            onClick={() => void handleToggleMic()}
+            aria-label={media.isMuted ? "Unmute" : "Mute"}
+            title={media.isMuted ? "Unmute" : "Mute"}
+          >
+            {media.isMuted ? <MicOffIcon size={18} /> : <MicOnIcon size={18} />}
+          </button>
+          <button
+            type="button"
+            className={`${styles.pipControlBtn} ${media.isCameraOff ? styles.pipControlBtnOff : ""}`}
+            onClick={() => void handleToggleCamera()}
+            aria-label={media.isCameraOff ? "Start Video" : "Stop Video"}
+            title={media.isCameraOff ? "Start Video" : "Stop Video"}
+          >
+            {media.isCameraOff ? <VideoOffIcon size={18} /> : <VideoOnIcon size={18} />}
           </button>
         </div>
       </div>

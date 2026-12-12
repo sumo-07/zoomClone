@@ -3,12 +3,11 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { MeetingRoom } from "@/components/meeting/MeetingRoom";
 import { PreJoinScreen } from "@/components/meeting/PreJoinScreen";
 import { WaitingRoomScreen } from "@/components/meeting/WaitingRoomScreen";
-import { useMediaStream } from "@/hooks/useMediaStream";
+import { useMeetingSession } from "@/context/MeetingSessionContext";
 import { getMeeting, getWaitingRoomStatus, joinMeeting, leaveMeeting } from "@/lib/api";
-import type { Meeting, Participant, WaitingRoomStatus } from "@/types/meeting";
+import type { Meeting, WaitingRoomStatus } from "@/types/meeting";
 import styles from "./page.module.css";
 
 export default function MeetingPage() {
@@ -29,15 +28,6 @@ export default function MeetingPage() {
 
   const [isJoining, setIsJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [joinedState, setJoinedState] = useState<{
-    meeting: Meeting;
-    participant: Participant;
-    participants: Participant[];
-    livekitUrl: string | null;
-    livekitToken: string | null;
-    participantToken: string;
-    passcode: string;
-  } | null>(null);
   const [waitingState, setWaitingState] = useState<{
     participantId: string;
     participantToken: string;
@@ -48,7 +38,40 @@ export default function MeetingPage() {
   } | null>(null);
   const [waitingStatus, setWaitingStatus] = useState<WaitingRoomStatus>("waiting");
 
-  const media = useMediaStream({ autoStart: false });
+  const {
+    activeSession,
+    isMinimized,
+    media,
+    pendingWaiting,
+    clearPendingWaiting,
+    startMeetingSession,
+    restoreMeeting,
+    endMeetingSession,
+  } = useMeetingSession();
+
+  const isSameActiveSession = activeSession?.meeting.code === meetingCode;
+
+  useEffect(() => {
+    if (isSameActiveSession && isMinimized) {
+      restoreMeeting();
+    }
+  }, [isSameActiveSession, isMinimized, restoreMeeting]);
+
+  useEffect(() => {
+    if (pendingWaiting && pendingWaiting.meeting.code === meetingCode) {
+      setMeeting(pendingWaiting.meeting);
+      setWaitingState({
+        participantId: pendingWaiting.participantId,
+        participantToken: pendingWaiting.participantToken,
+        displayName: pendingWaiting.displayName,
+        passcode: pendingWaiting.passcode,
+        isMuted: pendingWaiting.isMuted,
+        isCameraOff: pendingWaiting.isCameraOff,
+      });
+      setWaitingStatus("waiting");
+      clearPendingWaiting();
+    }
+  }, [pendingWaiting, meetingCode, clearPendingWaiting]);
 
   useEffect(() => {
     document.title = meeting?.title || meetingCode || "Meeting";
@@ -64,6 +87,10 @@ export default function MeetingPage() {
 
   useEffect(() => {
     if (!meetingCode) return;
+    if (isSameActiveSession) {
+      setLoadingMeeting(false);
+      return;
+    }
     let cancelled = false;
 
     async function load() {
@@ -96,7 +123,7 @@ export default function MeetingPage() {
     return () => {
       cancelled = true;
     };
-  }, [meetingCode]);
+  }, [meetingCode, isSameActiveSession]);
 
   const handleJoin = async (displayName: string, passcode: string) => {
     setIsJoining(true);
@@ -139,13 +166,18 @@ export default function MeetingPage() {
         });
         setWaitingStatus("waiting");
       } else {
-        setJoinedState({
+        if (activeSession && activeSession.meeting.code !== res.meeting.code) {
+          endMeetingSession();
+        }
+        startMeetingSession({
           meeting: res.meeting,
           participant: res.participant,
+          participantToken: res.participant_token,
           participants: res.participants ?? [res.participant],
           livekitUrl: res.livekit_url ?? null,
           livekitToken: res.livekit_token ?? null,
-          participantToken: res.participant_token,
+          initialMuted: isMuted,
+          initialCameraOff: isCameraOff,
           passcode,
         });
       }
@@ -179,13 +211,15 @@ export default function MeetingPage() {
             is_camera_off: waitingState.isCameraOff,
           });
           if (!cancelled) {
-            setJoinedState({
+            startMeetingSession({
               meeting: res.meeting,
               participant: res.participant,
+              participantToken: res.participant_token,
               participants: res.participants ?? [res.participant],
               livekitUrl: res.livekit_url ?? null,
               livekitToken: res.livekit_token ?? null,
-              participantToken: res.participant_token,
+              initialMuted: waitingState.isMuted,
+              initialCameraOff: waitingState.isCameraOff,
               passcode: waitingState.passcode,
             });
             setWaitingState(null);
@@ -207,7 +241,11 @@ export default function MeetingPage() {
       cancelled = true;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [meetingCode, waitingState]);
+  }, [meetingCode, waitingState, startMeetingSession]);
+
+  if (isSameActiveSession) {
+    return null;
+  }
 
   if (loadingMeeting) {
     return (
@@ -238,7 +276,7 @@ export default function MeetingPage() {
 
   if (
     meeting?.status === "ended" &&
-    !joinedState &&
+    !isSameActiveSession &&
     (!isHostSession || !meeting.can_restart)
   ) {
     return (
@@ -253,32 +291,6 @@ export default function MeetingPage() {
           </Link>
         </div>
       </div>
-    );
-  }
-
-  if (joinedState) {
-    return (
-      <MeetingRoom
-        meeting={joinedState.meeting}
-        localParticipant={joinedState.participant}
-        initialParticipants={joinedState.participants}
-        livekitUrl={joinedState.livekitUrl}
-        livekitToken={joinedState.livekitToken}
-        participantToken={joinedState.participantToken}
-        media={media}
-        onMovedToWaitingRoom={() => {
-          setWaitingState({
-            participantId: joinedState.participant.id,
-            participantToken: joinedState.participantToken,
-            displayName: joinedState.participant.name,
-            passcode: joinedState.passcode,
-            isMuted: media.isMuted,
-            isCameraOff: media.isCameraOff,
-          });
-          setWaitingStatus("waiting");
-          setJoinedState(null);
-        }}
-      />
     );
   }
 
