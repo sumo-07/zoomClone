@@ -4,10 +4,76 @@ import type {
   JoinMeetingRequest,
   JoinMeetingResponse,
   Meeting,
+  MeetingStatus,
+  Participant,
 } from "@/types/meeting";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:8000";
+
+interface RawMeeting {
+  id: string;
+  code?: string;
+  meeting_code?: string;
+  title: string;
+  host_name?: string;
+  scheduled_at?: string | null;
+  duration_minutes?: number | null;
+  status: string;
+  created_at?: string;
+  ended_at?: string | null;
+  participant_count?: number;
+}
+
+interface RawParticipant {
+  id: string;
+  meeting_code?: string;
+  meeting_id?: string;
+  name?: string;
+  display_name?: string;
+  is_host?: boolean;
+  role?: string;
+  is_muted: boolean;
+  is_camera_off?: boolean;
+  is_video_on?: boolean;
+  is_screen_sharing?: boolean;
+  joined_at?: string;
+}
+
+function normalizeStatus(status: string): MeetingStatus {
+  if (status === "live" || status === "active") return "active";
+  if (status === "ended") return "ended";
+  return "scheduled";
+}
+
+function normalizeMeeting(raw: RawMeeting): Meeting {
+  return {
+    id: raw.id,
+    code: raw.code ?? raw.meeting_code ?? "",
+    title: raw.title,
+    host_name: raw.host_name,
+    scheduled_at: raw.scheduled_at ?? null,
+    duration_minutes: raw.duration_minutes ?? undefined,
+    status: normalizeStatus(raw.status),
+    created_at: raw.created_at,
+    ended_at: raw.ended_at ?? null,
+    participant_count: raw.participant_count,
+  };
+}
+
+function normalizeParticipant(raw: RawParticipant): Participant {
+  return {
+    id: raw.id,
+    meeting_code: raw.meeting_code,
+    name: raw.name ?? raw.display_name ?? "Guest",
+    is_host: raw.is_host ?? raw.role === "host",
+    is_muted: raw.is_muted,
+    is_camera_off:
+      raw.is_camera_off ?? (raw.is_video_on !== undefined ? !raw.is_video_on : false),
+    is_screen_sharing: raw.is_screen_sharing,
+    joined_at: raw.joined_at,
+  };
+}
 
 export class ApiError extends Error {
   status: number;
@@ -55,29 +121,71 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function listMeetings(): Promise<Meeting[]> {
-  const data = await request<Meeting[] | { meetings: Meeting[] }>("/api/meetings");
-  return Array.isArray(data) ? data : data.meetings ?? [];
+  const data = await request<
+    | RawMeeting[]
+    | { meetings?: RawMeeting[]; upcoming?: RawMeeting[]; recent?: RawMeeting[] }
+  >("/api/meetings");
+  if (Array.isArray(data)) {
+    return data.map(normalizeMeeting);
+  }
+  if (Array.isArray(data.meetings)) {
+    return data.meetings.map(normalizeMeeting);
+  }
+  return [...(data.upcoming ?? []), ...(data.recent ?? [])].map(normalizeMeeting);
 }
 
-export function createMeeting(payload: CreateMeetingRequest): Promise<Meeting> {
-  return request<Meeting>("/api/meetings", {
+export async function createMeeting(payload: CreateMeetingRequest): Promise<Meeting> {
+  const data = await request<RawMeeting>("/api/meetings", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+  return normalizeMeeting(data);
 }
 
-export function getMeeting(code: string): Promise<Meeting> {
-  return request<Meeting>(`/api/meetings/${encodeURIComponent(code)}`);
+export async function getMeeting(code: string): Promise<Meeting> {
+  const data = await request<RawMeeting | { meeting: RawMeeting }>(
+    `/api/meetings/${encodeURIComponent(code)}`
+  );
+  const raw = "meeting" in data && data.meeting ? data.meeting : (data as RawMeeting);
+  return normalizeMeeting(raw);
 }
 
-export function joinMeeting(
+export async function joinMeeting(
   code: string,
   payload: JoinMeetingRequest
 ): Promise<JoinMeetingResponse> {
-  return request<JoinMeetingResponse>(`/api/meetings/${encodeURIComponent(code)}/join`, {
+  const data = await request<{
+    meeting: RawMeeting;
+    participant?: RawParticipant;
+    participant_id?: string;
+    role?: string;
+    participants?: RawParticipant[];
+  }>(`/api/meetings/${encodeURIComponent(code)}/join`, {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      display_name: payload.name,
+      is_muted: payload.is_muted ?? false,
+      is_video_on: !(payload.is_camera_off ?? false),
+    }),
   });
+
+  const meeting = normalizeMeeting(data.meeting);
+  const participants = (data.participants ?? []).map(normalizeParticipant);
+  const participant = data.participant
+    ? normalizeParticipant(data.participant)
+    : participants.find((p) => p.id === data.participant_id) ?? {
+        id: data.participant_id ?? "",
+        name: payload.name,
+        is_host: data.role === "host",
+        is_muted: payload.is_muted ?? false,
+        is_camera_off: payload.is_camera_off ?? false,
+      };
+
+  return {
+    meeting,
+    participant,
+    participants,
+  };
 }
 
 export function leaveMeeting(code: string, participantId: string): Promise<void> {

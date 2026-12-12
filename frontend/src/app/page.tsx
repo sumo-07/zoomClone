@@ -61,6 +61,10 @@ export default function DashboardPage() {
   }, [fetchMeetings]);
 
   const navigateToMeeting = (code: string, name?: string) => {
+    if (!code || code === "undefined") {
+      setError("Invalid meeting code.");
+      return;
+    }
     const query = name ? `?name=${encodeURIComponent(name)}` : "";
     router.push(`/meeting/${encodeURIComponent(code)}${query}`);
   };
@@ -75,6 +79,9 @@ export default function DashboardPage() {
         host_name: "Alex Morgan",
         is_instant: true,
       });
+      if (!meeting.code) {
+        throw new Error("Server did not return a meeting code.");
+      }
       navigateToMeeting(meeting.code, "Alex Morgan");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start meeting.");
