@@ -468,10 +468,12 @@ async def update_controls(
     target_id = payload.target_participant_id
     is_other_target = target_id is not None and target_id != caller.id
     requires_host = action in {
-        "mute_all", "remove", "end", "ask_unmute", "ask_start_video", "admit", "deny",
+        "mute_all", "remove", "end", "ask_start_video", "admit", "deny",
         "rename", "make_host", "put_in_waiting_room", "allow_multi_pin",
     } or (
         action == "toggle_mute" and is_other_target
+    ) or (
+        action == "toggle_video" and is_other_target
     )
     if requires_host and caller.role != "host":
         raise HTTPException(
@@ -487,7 +489,7 @@ async def update_controls(
         )
         return {"status": "ok", "participant": _participant_payload(caller)}
 
-    if action == "toggle_video":
+    if action == "toggle_video" and not is_other_target:
         caller.is_video_on = not caller.is_video_on
         db.commit()
         db.refresh(caller)
@@ -496,7 +498,7 @@ async def update_controls(
         )
         return {"status": "ok", "participant": _participant_payload(caller)}
 
-    if action == "toggle_mute" and is_other_target:
+    if action in {"toggle_mute", "toggle_video"} and is_other_target:
         target = (
             db.query(Participant)
             .filter(
@@ -504,38 +506,34 @@ async def update_controls(
                 Participant.meeting_id == meeting.id,
                 Participant.left_at.is_(None),
                 Participant.is_removed.is_(False),
+                Participant.is_waiting.is_(False),
             )
             .first()
         )
         if target is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target not found")
-        target.is_muted = True
+        if action == "toggle_mute":
+            target.is_muted = not target.is_muted
+        else:
+            target.is_video_on = not target.is_video_on
         db.commit()
         db.refresh(target)
-        await ws_manager.send_to_peer(
-            code, target.id, {"type": "force-mute", "participant_id": target.id}
-        )
+        if action == "toggle_mute":
+            await ws_manager.send_to_peer(
+                code,
+                target.id,
+                {"type": "force-mute" if target.is_muted else "force-unmute", "participant_id": target.id},
+            )
+        else:
+            await ws_manager.send_to_peer(
+                code,
+                target.id,
+                {"type": "force-video-state", "participant_id": target.id, "is_video_on": target.is_video_on},
+            )
         await ws_manager.broadcast(
             code, {"type": "participant-updated", "participant": _participant_payload(target)}
         )
         return {"status": "ok", "participant": _participant_payload(target)}
-
-    if action == "ask_unmute":
-        if not target_id:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target required")
-        target = (
-            db.query(Participant)
-            .filter(Participant.id == target_id, Participant.meeting_id == meeting.id)
-            .first()
-        )
-        if target is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target not found")
-        await ws_manager.send_to_peer(
-            code,
-            target.id,
-            {"type": "ask-unmute", "participant_id": target.id, "from_id": caller.id},
-        )
-        return {"status": "ok"}
 
     if action == "ask_start_video":
         if not target_id:

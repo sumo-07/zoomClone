@@ -212,27 +212,6 @@
   flex-shrink: 0;
 }
 
-.quickMuteBtn {
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background-color: transparent;
-  color: #7ab8ff;
-  font-size: 12px;
-  font-weight: 500;
-  opacity: 0;
-  transition: opacity var(--transition-fast), background-color var(--transition-fast);
-}
-
-.row:hover .quickMuteBtn,
-.quickMuteBtn:focus-visible {
-  opacity: 1;
-}
-
-.quickMuteBtn:hover {
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
 .statusIcon {
   display: inline-flex;
   align-items: center;
@@ -242,6 +221,15 @@
   border-radius: 6px;
   background-color: transparent;
   color: var(--text-on-dark-muted);
+}
+
+button.statusIcon {
+  cursor: pointer;
+}
+
+button.statusIcon:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-on-dark);
 }
 
 .statusMuted {

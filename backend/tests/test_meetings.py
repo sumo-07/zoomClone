@@ -367,7 +367,7 @@ def test_random_meeting_url_does_not_create_a_meeting(client: TestClient):
     assert all(meeting["meeting_code"] != code for meeting in meetings["upcoming"] + meetings["recent"])
 
 
-def test_host_mute_specific_participant_and_no_force_unmute(client: TestClient):
+def test_host_can_toggle_participant_mic_and_video(client: TestClient):
     code = client.post("/api/meetings", json={"title": "Room", "is_instant": True}).json()[
         "meeting_code"
     ]
@@ -387,14 +387,30 @@ def test_host_mute_specific_participant_and_no_force_unmute(client: TestClient):
     assert res.status_code == 200
     assert res.json()["participant"]["is_muted"] is True
 
-    # Calling toggle_mute on another participant again keeps is_muted=True (no force-unmute)
+    # Host can toggle the participant's mic back on.
     res2 = client.patch(
         f"/api/meetings/{code}/controls",
         headers={"X-Participant-Id": host_id},
         json={"action": "toggle_mute", "target_participant_id": guest_id},
     )
     assert res2.status_code == 200
-    assert res2.json()["participant"]["is_muted"] is True
+    assert res2.json()["participant"]["is_muted"] is False
+
+    video_off = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "toggle_video", "target_participant_id": guest_id},
+    )
+    assert video_off.status_code == 200
+    assert video_off.json()["participant"]["is_video_on"] is False
+
+    video_on = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "toggle_video", "target_participant_id": guest_id},
+    )
+    assert video_on.status_code == 200
+    assert video_on.json()["participant"]["is_video_on"] is True
 
 
 def test_non_host_forbidden_controls_and_self_controls(client: TestClient):
@@ -413,7 +429,7 @@ def test_non_host_forbidden_controls_and_self_controls(client: TestClient):
         {"action": "mute_all"},
         {"action": "remove", "target_participant_id": host_id},
         {"action": "end"},
-        {"action": "ask_unmute", "target_participant_id": host_id},
+        {"action": "toggle_video", "target_participant_id": host_id},
     ]:
         res = client.patch(
             f"/api/meetings/{code}/controls",
@@ -421,6 +437,13 @@ def test_non_host_forbidden_controls_and_self_controls(client: TestClient):
             json=payload,
         )
         assert res.status_code == 403
+
+    removed_ask_to_unmute = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "ask_unmute", "target_participant_id": guest_id},
+    )
+    assert removed_ask_to_unmute.status_code == 422
 
     # Self toggle_mute and toggle_video succeed for non-host
     mute_self = client.patch(
@@ -552,6 +575,40 @@ def test_websocket_signaling_and_disconnect(client: TestClient):
                 "sdp": "fake-sdp",
                 "from_id": p1,
             }
+
+            muted = client.patch(
+                f"/api/meetings/{code}/controls",
+                headers={"X-Participant-Id": p1},
+                json={"action": "toggle_mute", "target_participant_id": p2},
+            )
+            assert muted.status_code == 200
+            assert ws2.receive_json() == {"type": "force-mute", "participant_id": p2}
+            assert ws2.receive_json()["type"] == "participant-updated"
+
+            unmuted = client.patch(
+                f"/api/meetings/{code}/controls",
+                headers={"X-Participant-Id": p1},
+                json={"action": "toggle_mute", "target_participant_id": p2},
+            )
+            assert unmuted.status_code == 200
+            assert ws2.receive_json() == {"type": "force-unmute", "participant_id": p2}
+            assert ws2.receive_json()["type"] == "participant-updated"
+
+            camera_off = client.patch(
+                f"/api/meetings/{code}/controls",
+                headers={"X-Participant-Id": p1},
+                json={"action": "toggle_video", "target_participant_id": p2},
+            )
+            assert camera_off.status_code == 200
+            assert ws2.receive_json() == {
+                "type": "force-video-state",
+                "participant_id": p2,
+                "is_video_on": False,
+            }
+            assert ws2.receive_json()["type"] == "participant-updated"
+
+            for _ in range(3):
+                assert ws1.receive_json()["type"] == "participant-updated"
 
         # ws2 disconnected without /leave -> ws1 should receive peer-left
         left_msg = ws1.receive_json()

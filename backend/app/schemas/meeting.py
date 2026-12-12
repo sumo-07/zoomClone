@@ -11,7 +11,6 @@ ControlAction = Literal[
     "mute_all",
     "remove",
     "end",
-    "ask_unmute",
     "ask_start_video",
     "admit",
     "deny",
