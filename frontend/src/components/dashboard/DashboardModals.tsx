@@ -395,10 +395,12 @@ export function SettingsModal({
   onClose,
   profileName,
   onSaveProfileName,
+  onSignOut,
 }: {
   onClose: () => void;
   profileName: string;
   onSaveProfileName: (name: string) => Promise<void>;
+  onSignOut: () => Promise<void>;
 }) {
   const [section, setSection] = useState<"general" | "audio" | "video">("general");
   const [name, setName] = useState(profileName);
@@ -490,6 +492,7 @@ export function SettingsModal({
                 <span>Pre-Join Preview</span>
                 <span className={styles.settingsValue}>Always Enabled</span>
               </div>
+              <button type="button" className="btn btnSecondary" onClick={() => void onSignOut()}>Sign out</button>
             </>
           )}
 

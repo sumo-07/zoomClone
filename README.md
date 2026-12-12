@@ -8,6 +8,7 @@ A fullstack Zoom Web App clone featuring real peer-to-peer WebRTC video/audio ca
 - **Backend:** Python 3, FastAPI, Uvicorn (single worker), SQLAlchemy, WebSockets
 - **Database:** SQLite (`zoom.db`, auto-created and seeded on startup)
 - **Real-Time Media:** WebRTC Mesh (`RTCPeerConnection`) with FastAPI WebSocket signaling
+- **Authentication:** Email/password accounts with seven-day HS256 JWTs in HTTP-only cookies, plus shared default-user mode.
 
 ## Features
 
@@ -16,12 +17,50 @@ A fullstack Zoom Web App clone featuring real peer-to-peer WebRTC video/audio ca
 - **Real WebRTC Calls:** Browser-to-browser audio/video mesh with screen sharing (`getDisplayMedia` + `replaceTrack`), muted/camera-off indicators, and automatic WebSocket reconnection.
 - **Host Controls:** Toggle a participant's microphone or camera, Mute All, Remove participants, and End Meeting for all, backed by `X-Participant-Id` host verification.
 - **Lifecycle & Auto-End:** Scheduled meetings can be joined early (host starting sets status to `live`), leaving sets `left_at`, and empty rooms auto-end after a 45-second grace period.
+- **Data isolation:** Alex Morgan's default identity shares the seeded meetings. Account users see meetings they own; guests joining by invite do not gain dashboard access.
+- **Authentication:** PBKDF2 password hashing, normalized unique emails, account sessions, and default-user continuation.
 
 ## Database Schema
 
-- `users`: Default host user (`Alex Morgan`) seeded automatically.
+- `users`: Shared default host (`Alex Morgan`) seeded automatically and account users; `password_hash` is nullable for the default account.
 - `meetings`: Digits-only `meeting_code` (formatted as `XXX XXX XXXX` in the UI), `title`, `description`, `host_id`, `status` (`scheduled` | `live` | `ended`), `is_instant`, nullable `scheduled_at` (indexed) and `duration_minutes`, `created_at`, `ended_at`.
 - `participants`: Indexed `meeting_id`, `user_id` (nullable for guests), `display_name`, `role` (`host` | `participant`), `is_muted`, `is_video_on`, `is_removed`, `joined_at`, `left_at`.
+
+```mermaid
+erDiagram
+    users ||--o{ meetings : owns
+    meetings ||--o{ participants : contains
+    meetings ||--o{ participant_reports : receives
+    users {
+        string id PK
+        string name
+        string email UK
+        string password_hash "nullable for shared default user"
+        string avatar_color
+        datetime created_at
+    }
+    meetings {
+        string id PK
+        string meeting_code UK
+        string host_id FK
+        string title
+        string status
+        datetime scheduled_at
+    }
+    participants {
+        string id PK
+        string meeting_id FK
+        string user_id FK "nullable for guests"
+        string display_name
+        string role
+    }
+    participant_reports {
+        string id PK
+        string meeting_id FK
+        string reporter_id FK
+        string target_id FK
+    }
+```
 
 ## Local Setup
 
@@ -32,6 +71,7 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+export AUTH_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
 uvicorn app.main:app --reload --port 8000 --workers 1
 ```
 
@@ -55,11 +95,15 @@ npm run dev
 ## Deployment (Free Tier)
 
 - **Frontend (Vercel Free):** Root directory `frontend`, set `NEXT_PUBLIC_API_URL` to your Render backend URL.
-- **Backend (Render Free Web Service):** Root directory `backend`, uses `render.yaml` / `Procfile` (`uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`), set `CORS_ORIGINS` to your Vercel URL.
+- **Backend (Render Free Web Service):** Root directory `backend`, uses `render.yaml` / `Procfile` (`uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`). Set a private `AUTH_SECRET` (at least 32 characters) and `CORS_ORIGINS` to the explicit Vercel origin(s). Production startup fails if the secret is missing/short or the development fallback is used.
+- The browser calls `/api` on the Vercel origin; Next.js rewrites proxy API requests to Render. The JWT cookie is HTTP-only, secure in production, and SameSite=Lax. WebRTC meeting WebSockets still connect to the backend directly and retain their participant-ID checks.
 
 ## Assumptions & Notes
 
-- **No Login Required:** Assumes a default logged-in host user (`Alex Morgan`) on the dashboard; guests enter a display name when joining.
+- **Default and account sessions:** Without a cookie, API calls continue as the shared Alex Morgan default user for compatibility. The landing page can issue a signed default-user cookie. Email/password account data is separated by meeting owner. Guests can join with a code or invite link and are not assigned dashboard ownership.
+- **Signup rules:** Names are trimmed/collapsed and allow 2–50 letters, spaces, hyphens, and apostrophes. Emails are trimmed/lowercased and unique. Passwords must be 8–64 characters and include a lowercase letter, uppercase letter, number, and special character. They cannot have leading/trailing spaces, contain the email local part, or match the built-in common-password blocklist. The signup form shows these rules live and accepts the password only when all checks are green. Confirmation must match. Login is rate limited to five failures per email/IP per 15 minutes.
+- **JWT lifetime:** Tokens last seven days. Logout clears the browser cookie; stateless JWTs are not revoked and remain valid until expiration if copied.
+- **Render Free / SQLite limitation:** The local SQLite file on Render Free is not persistent across service restarts/redeploys, so account records and meetings can reset. The in-memory login rate limit also resets on restart. Use persistent storage or a managed database such as Turso for durable accounts. Keep the same AUTH_SECRET across restarts; deleted-user tokens are rejected.
 - **WebRTC Mesh Limit:** Uses peer-to-peer mesh networking, which is best suited for **2–6 participants** per room.
 - **STUN / TURN:** Uses Google's public STUN server (`stun:stun.l.google.com:19302`) by default. Optional TURN credentials can be configured via `NEXT_PUBLIC_TURN_URL`, `NEXT_PUBLIC_TURN_USERNAME`, and `NEXT_PUBLIC_TURN_CREDENTIAL` for restrictive NAT/firewall networks.
 - **Render Free Tier Cold Start:** Render's free web service sleeps after inactivity, so the first request after idle can take **30–60 seconds** to wake up.

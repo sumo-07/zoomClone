@@ -1,0 +1,66 @@
+.page {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: 72px 1fr 56px;
+  background: #f7f9fa;
+  color: #232333;
+  font-family: Arial, Helvetica, sans-serif;
+}
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 32px;
+  border-bottom: 1px solid #e4e7eb;
+  background: white;
+}
+.brand,.logo { color: #0b5cff; font-weight: 750; letter-spacing: -2px; }
+.brand { font-size: 29px; }
+.workplace { font-size: 20px; font-weight: 650; }
+.card {
+  width: min(440px, calc(100vw - 32px));
+  margin: auto;
+  padding: 36px;
+  border: 1px solid #e0e3e8;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 12px 35px #19233b12;
+}
+.logo { margin-bottom: 24px; font-size: 34px; text-align: center; }
+.card h1 { margin: 0 0 10px; font-size: 25px; text-align: center; }
+.card p { margin: 0 0 22px; color: #626b7a; line-height: 1.5; text-align: center; }
+.card form label { display: grid; gap: 7px; margin: 14px 0; color: #343b46; font-size: 14px; font-weight: 600; }
+.card input { width: 100%; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #aeb6c2; border-radius: 8px; font-size: 15px; }
+.card input[aria-invalid="true"] { border-color: #d9304f; }
+.passwordField { position: relative; display: flex; align-items: center; }
+.passwordField input { padding-right: 62px; }
+.showPassword { position: absolute; right: 10px; color: #0b5cff; font-size: 13px; font-weight: 600; }
+.fieldError { color: #bd2737; font-size: 12px; font-weight: 400; }
+.hint { color: #6a7280; font-size: 12px; font-weight: 400; }
+.strengthTracker { display: flex; align-items: center; gap: 10px; }
+.strengthMeter { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; flex: 1; }
+.strengthSegment { height: 5px; border-radius: 999px; background: #e5e8ed; }
+.strengthLabel { min-width: 72px; font-size: 12px; font-weight: 650; text-align: right; }
+.strengthWeak .strengthLabel { color: #bd2737; }
+.strengthMedium .strengthLabel { color: #9b6a00; }
+.strengthStrong .strengthLabel { color: #18804b; }
+.strengthWeak .strengthSegment:first-child { background: #d9304f; }
+.strengthMedium .strengthSegment:nth-child(-n + 2) { background: #d59b14; }
+.strengthStrong .strengthSegment { background: #1b9a5a; }
+.requirementList { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 2px 0 4px; padding: 0; list-style: none; }
+.requirementList li { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; font-weight: 400; line-height: 1.35; }
+.requirementList li span { flex: 0 0 12px; font-weight: 700; text-align: center; }
+.requirementMet { color: #18804b; }
+.requirementNeeded { color: #687180; }
+.primary,.secondary,.defaultButton { width: 100%; min-height: 46px; margin-top: 10px; border-radius: 8px; font-size: 15px; font-weight: 650; }
+.primary { color: white; background: #0b5cff; }
+.primary:hover { background: #064bbf; }
+.primary:disabled { cursor: not-allowed; opacity: 0.55; }
+.secondary,.defaultButton { border: 1px solid #cbd1d9; color: #242b36; background: white; }
+.secondary:hover,.defaultButton:hover { background: #f2f7ff; }
+.divider { display: flex; align-items: center; gap: 12px; margin: 16px 0 6px; color: #707886; font-size: 13px; }
+.divider::before,.divider::after { height: 1px; flex: 1; background: #e2e6eb; content: ""; }
+.link { display: block; margin: 14px auto 0; color: #0b5cff; font-size: 14px; }
+.error { color: #bd2737 !important; font-size: 14px; }
+.footer { display: grid; place-items: center; padding: 12px; color: #717987; font-size: 12px; text-align: center; }
+@media(max-width:520px) { .card { padding: 26px 20px; } .header { padding: 0 18px; } .requirementList { grid-template-columns: 1fr; } }

@@ -1,7 +1,19 @@
 .row2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
+  min-width: 0;
+}
+
+.row2 > *,
+.scheduleBody > * {
+  min-width: 0;
+}
+
+.scheduleBody :global(.formInput) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .descriptionInput {
@@ -19,6 +31,7 @@
 
 .scheduleDialog {
   width: min(760px, calc(100vw - 32px));
+  min-width: 0;
   max-height: min(88dvh, 900px);
   display: flex;
   flex-direction: column;
@@ -175,6 +188,10 @@
 }
 
 @media (max-width: 600px) {
+  .row2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .advancedGrid {
     grid-template-columns: 1fr;
   }

@@ -10,11 +10,19 @@ import type {
 } from "@/types/meeting";
 
 export const API_BASE_URL =
+  "";
+
+export const WEBSOCKET_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:8000";
 
 export interface UserProfile {
   name: string;
   email: string;
+}
+
+export interface AuthAccount extends UserProfile {
+  id: string;
+  is_default: boolean;
 }
 
 interface RawMeeting {
@@ -132,11 +140,13 @@ export function normalizeParticipant(
 
 export class ApiError extends Error {
   status: number;
+  fieldErrors: Record<string, string>;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, fieldErrors: Record<string, string> = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.fieldErrors = fieldErrors;
   }
 }
 
@@ -150,22 +160,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers,
+    credentials: "include",
     cache: "no-store",
   });
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
+    let fieldErrors: Record<string, string> = {};
     try {
       const data = await res.json();
       if (typeof data?.detail === "string") {
         message = data.detail;
       } else if (typeof data?.message === "string") {
         message = data.message;
+      } else if (data?.errors && typeof data.errors === "object") {
+        fieldErrors = data.errors as Record<string, string>;
+        message = Object.values(fieldErrors)[0] || message;
       }
     } catch {
       // Fallback to HTTP status message if body is not JSON
     }
-    throw new ApiError(message, res.status);
+    throw new ApiError(message, res.status, fieldErrors);
   }
 
   if (res.status === 204) {
@@ -188,6 +203,32 @@ export function updateProfile(name: string): Promise<UserProfile> {
     method: "PUT",
     body: JSON.stringify({ name }),
   });
+}
+
+export function getCurrentAccount(): Promise<AuthAccount> {
+  return request<AuthAccount>("/api/auth/me");
+}
+
+export function continueAsDefault(): Promise<AuthAccount> {
+  return request<AuthAccount>("/api/auth/default", { method: "POST" });
+}
+
+export function signIn(email: string, password: string): Promise<AuthAccount> {
+  return request<AuthAccount>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function signUp(name: string, email: string, password: string, passwordConfirm: string): Promise<AuthAccount> {
+  return request<AuthAccount>("/api/auth/signup", {
+    method: "POST",
+    body: JSON.stringify({ name, email, password, password_confirm: passwordConfirm }),
+  });
+}
+
+export function signOut(): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
 }
 
 export async function listMeetings(): Promise<Meeting[]> {

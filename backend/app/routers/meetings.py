@@ -8,9 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.auth import get_current_identity, get_current_user
 from app.models.meeting import Meeting
 from app.models.participant import Participant
 from app.models.participant_report import ParticipantReport
+from app.models.user import User
 from app.schemas.meeting import (
     ControlRequest,
     JoinMeetingRequest,
@@ -62,10 +64,10 @@ def _meeting_id_is_expired(db: Session, meeting: Meeting, now: datetime) -> bool
 
 
 @router.get("", response_model=MeetingListResponse)
-def list_meetings(db: Session = Depends(get_db)) -> MeetingListResponse:
+def list_meetings(db: Session = Depends(get_db), host: User = Depends(get_current_user)) -> MeetingListResponse:
     """Expand recurring series into calendar events that share one meeting ID."""
     now = datetime.now(timezone.utc)
-    source_meetings = db.query(Meeting).all()
+    source_meetings = db.query(Meeting).filter(Meeting.host_id == host.id).all()
     upcoming: list[MeetingOut] = []
     recent: list[MeetingOut] = []
 
@@ -122,9 +124,8 @@ def list_meetings(db: Session = Depends(get_db)) -> MeetingListResponse:
 
 
 @router.post("", response_model=MeetingCreateOut, status_code=status.HTTP_201_CREATED)
-def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)) -> MeetingCreateOut:
+def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db), host: User = Depends(get_current_user)) -> MeetingCreateOut:
     """Create a scheduled or instant meeting with a unique 10-digit code."""
-    host = meeting_service.get_or_create_default_host(db)
     host_secret = secrets.token_urlsafe(24)
     try:
         meeting_timezone = ZoneInfo(payload.timezone_name)
@@ -181,10 +182,13 @@ def update_meeting(
     code: str,
     payload: MeetingCreate,
     x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
+    identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> MeetingOut:
     """Update the schedule and settings for one meeting or its full series."""
     meeting = _get_meeting_or_404(db, code)
+    if meeting.host_id != identity[0].id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
     if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
         x_host_token, meeting.host_secret
     ):
@@ -231,9 +235,12 @@ def update_meeting(
 def get_meeting_passcode(
     code: str,
     x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
+    identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> dict[str, str | None]:
     meeting = _get_meeting_or_404(db, code)
+    if meeting.host_id != identity[0].id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
     if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
         x_host_token, meeting.host_secret
     ):
@@ -292,10 +299,13 @@ def get_waiting_room_status(
 def delete_meeting(
     code: str,
     x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
+    identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> None:
     """Remove one scheduled or ended meeting after verifying its host token."""
     meeting = _get_meeting_or_404(db, code)
+    if meeting.host_id != identity[0].id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
     if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
         x_host_token, meeting.host_secret
     ):

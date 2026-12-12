@@ -48,6 +48,10 @@ export default function MeetingPage() {
 
   const media = useMediaStream({ autoStart: false });
 
+  useEffect(() => {
+    document.title = meeting?.title || meetingCode || "Meeting";
+  }, [meeting?.title, meetingCode]);
+
   const requestAndEnableMedia = async () => {
     const acquired = await media.retryMedia();
     if (acquired) {

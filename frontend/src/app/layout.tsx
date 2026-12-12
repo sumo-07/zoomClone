@@ -6,6 +6,10 @@ import "@/styles/utilities.css";
 export const metadata: Metadata = {
   title: "Zoom Workplace",
   description: "Video Conferencing, Cloud Phone, Webinars, Chat, Virtual Events",
+  icons: {
+    icon: "/zoom.png",
+    shortcut: "/zoom.png",
+  },
 };
 
 export default function RootLayout({
