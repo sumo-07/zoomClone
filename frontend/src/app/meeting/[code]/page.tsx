@@ -121,6 +121,7 @@ export default function MeetingPage() {
         is_camera_off: isCameraOff,
       });
       if (res.participant.is_waiting) {
+        setMeeting(res.meeting);
         setWaitingState({
           participantId: res.participant.id,
           displayName: res.participant.name,
@@ -261,6 +262,17 @@ export default function MeetingPage() {
         meeting={meeting ?? { id: "", code: meetingCode, title: "Meeting", status: "scheduled" }}
         displayName={waitingState.displayName}
         status={waitingStatus}
+        stream={media.stream}
+        isMuted={media.isMuted}
+        isCameraOff={media.isCameraOff}
+        onToggleMic={() => {
+          if (!media.hasAudioTrack) void media.enableMicrophone();
+          else media.toggleMic();
+        }}
+        onToggleCamera={() => {
+          if (!media.hasVideoTrack) void media.enableCamera();
+          else media.toggleCamera();
+        }}
         onLeave={() => {
           if (waitingStatus === "waiting") {
             void leaveMeeting(meetingCode, waitingState.participantId);
