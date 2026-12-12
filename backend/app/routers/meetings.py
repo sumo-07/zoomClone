@@ -48,6 +48,17 @@ def _participant_payload(participant: Participant) -> dict:
     return ParticipantOut.model_validate(participant).model_dump(mode="json")
 
 
+def _meeting_id_is_expired(db: Session, meeting: Meeting, now: datetime) -> bool:
+    if meeting.is_instant and meeting.status == "ended":
+        return True
+    expiry = meeting_service.get_restart_expiration(meeting)
+    if expiry is None or now <= expiry:
+        return False
+    if meeting.status == "live":
+        return not meeting_service.get_active_participants(db, meeting.id)
+    return True
+
+
 @router.get("", response_model=MeetingListResponse)
 def list_meetings(db: Session = Depends(get_db)) -> MeetingListResponse:
     """Expand recurring series into calendar events that share one meeting ID."""
@@ -157,8 +168,61 @@ def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)) -> Mee
 def get_meeting(code: str, db: Session = Depends(get_db)) -> MeetingDetailResponse:
     """Return meeting metadata and currently active participants."""
     meeting = _get_meeting_or_404(db, code)
+    if _meeting_id_is_expired(db, meeting, datetime.now(timezone.utc)):
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
     participants = meeting_service.get_active_participants(db, meeting.id)
     return MeetingDetailResponse(meeting=meeting, participants=participants)
+
+
+@router.put("/{code}", response_model=MeetingOut)
+def update_meeting(
+    code: str,
+    payload: MeetingCreate,
+    x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
+    db: Session = Depends(get_db),
+) -> MeetingOut:
+    """Update the schedule and settings for one meeting or its full series."""
+    meeting = _get_meeting_or_404(db, code)
+    if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
+        x_host_token, meeting.host_secret
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+    if meeting.is_instant or meeting.status != "scheduled":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only scheduled meetings can be edited.",
+        )
+    if _meeting_id_is_expired(db, meeting, datetime.now(timezone.utc)):
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
+    if payload.scheduled_at is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A start date and time are required")
+    try:
+        ZoneInfo(payload.timezone_name)
+    except ZoneInfoNotFoundError as exc:
+        raise HTTPException(status_code=400, detail="Unknown meeting time zone") from exc
+
+    meeting.title = payload.title.strip()
+    meeting.description = payload.description
+    meeting.scheduled_at = payload.scheduled_at
+    meeting.duration_minutes = payload.duration_minutes
+    meeting.timezone_name = payload.timezone_name
+    meeting.recurrence = payload.recurrence
+    meeting.recurrence_count = payload.recurrence_count if payload.recurrence != "never" else 1
+    meeting.series_id = meeting.series_id or (str(uuid.uuid4()) if payload.recurrence != "never" else None)
+    if payload.recurrence == "never":
+        meeting.series_id = None
+    meeting.invitees = payload.invitees
+    meeting.passcode = payload.passcode if payload.passcode is not None else meeting.passcode
+    meeting.waiting_room = payload.waiting_room
+    meeting.host_video = payload.host_video
+    meeting.participant_video = payload.participant_video
+    meeting.audio_type = payload.audio_type
+    meeting.join_before_host_minutes = payload.join_before_host_minutes
+    meeting.mute_on_entry = payload.mute_on_entry
+    meeting.record_locally = payload.record_locally
+    db.commit()
+    db.refresh(meeting)
+    return MeetingOut.model_validate(meeting)
 
 
 @router.get("/{code}/passcode")
@@ -279,18 +343,12 @@ def join_meeting(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
         is_host = existing_participant.role == "host"
     now = datetime.now(timezone.utc)
-    if meeting.is_instant and meeting.status == "ended":
-        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Instant meetings cannot be restarted")
+    if _meeting_id_is_expired(db, meeting, now):
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
     if meeting.status == "ended" and not (has_valid_host_token and is_host):
         raise HTTPException(
             status_code=status.HTTP_410_GONE, detail="Meeting not found or ended"
         )
-    if meeting.status == "ended" and is_host and not meeting_service.can_restart_meeting(meeting, now):
-        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
-    if meeting.status != "live" and not meeting.is_instant:
-        expiry = meeting_service.get_restart_expiration(meeting)
-        if expiry is not None and now > expiry:
-            raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
     if meeting.passcode and not is_host and not secrets.compare_digest(
         payload.passcode or "", meeting.passcode
     ):

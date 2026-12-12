@@ -26,8 +26,8 @@ import {
   RecordingsIcon,
   SparklesIcon,
 } from "@/components/Icons";
-import { createMeeting, deleteMeeting as deleteMeetingApi, listMeetings } from "@/lib/api";
-import { storeMeetingPasscode } from "@/lib/meeting";
+import { createMeeting, deleteMeeting as deleteMeetingApi, getMeeting, getMeetingPasscode, listMeetings } from "@/lib/api";
+import { getStoredMeetingPasscode, storeMeetingPasscode } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./page.module.css";
 
@@ -41,6 +41,7 @@ export default function DashboardPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
+  const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +79,19 @@ export default function DashboardPage() {
     setMeetings((current) => current.filter((item) => item.code !== meeting.code));
     setSelectedMeeting(null);
     void fetchMeetings();
+  };
+
+  const editMeeting = async (meeting: Meeting) => {
+    try {
+      const canonicalMeeting = await getMeeting(meeting.code);
+      const passcode = canonicalMeeting.requires_passcode
+        ? getStoredMeetingPasscode(meeting.code) ?? await getMeetingPasscode(meeting.code)
+        : null;
+      setSelectedMeeting(null);
+      setEditingMeeting({ ...canonicalMeeting, passcode });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load meeting settings.");
+    }
   };
 
   useEffect(() => {
@@ -360,6 +374,19 @@ export default function DashboardPage() {
         />
       )}
 
+      {editingMeeting && (
+        <ScheduleMeetingModal
+          initialMeeting={editingMeeting}
+          onClose={() => setEditingMeeting(null)}
+          onUpdated={(meeting) => {
+            storeMeetingPasscode(meeting.code, meeting.passcode);
+            setEditingMeeting(null);
+            setSelectedMeeting(meeting);
+            void fetchMeetings();
+          }}
+        />
+      )}
+
       {scheduledConfirmation && (
         <ScheduleConfirmationModal
           meeting={scheduledConfirmation}
@@ -375,6 +402,7 @@ export default function DashboardPage() {
             setSelectedMeeting(null);
             startMeetingAsHost(code, occurrenceAt);
           }}
+          onEdit={editMeeting}
           onDelete={removeMeeting}
         />
       )}

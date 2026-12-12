@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import {
   CloseIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   MicOffIcon,
   MicOnIcon,
   MoreDotsIcon,
@@ -26,6 +28,8 @@ interface ParticipantsSidebarProps {
   onMuteAll: () => void;
   onAdmitParticipant: (participantId: string) => void;
   onDenyParticipant: (participantId: string) => void;
+  onToggleSelfMic: () => void;
+  onToggleSelfCamera: () => void;
 }
 
 function getParticipantSuffix(isSelf: boolean, isHost: boolean): string {
@@ -48,8 +52,11 @@ export function ParticipantsSidebar({
   onMuteAll,
   onAdmitParticipant,
   onDenyParticipant,
+  onToggleSelfMic,
+  onToggleSelfCamera,
 }: ParticipantsSidebarProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [isWaitingExpanded, setIsWaitingExpanded] = useState(true);
   const [inviteCopied, setInviteCopied] = useState(false);
 
   const handleInvite = async () => {
@@ -63,7 +70,7 @@ export function ParticipantsSidebar({
   return (
     <aside className={styles.sidebar} aria-label="Participants">
       <div className={styles.header}>
-        <h2 className={styles.title}>Participants ({participants.length})</h2>
+        <h2 className={styles.title}>Participants ({participants.length + waitingParticipants.length})</h2>
         <button
           type="button"
           className={styles.closeBtn}
@@ -77,23 +84,45 @@ export function ParticipantsSidebar({
       <div className={styles.list}>
         {isLocalHost && waitingParticipants.length > 0 && (
           <section className={styles.waitingSection} aria-label="Waiting room">
-            <h3 className={styles.waitingTitle}>Waiting to join ({waitingParticipants.length})</h3>
-            {waitingParticipants.map((p) => (
-              <div key={p.id} className={styles.waitingRow}>
-                <div className={styles.userInfo}>
-                  <span className={styles.avatar}>{getInitials(p.name)}</span>
-                  <span className={styles.name}>{p.name}</span>
+            <div className={styles.waitingHeader}>
+              <button
+                type="button"
+                className={styles.waitingTitle}
+                onClick={() => setIsWaitingExpanded((expanded) => !expanded)}
+                aria-expanded={isWaitingExpanded}
+              >
+                {isWaitingExpanded ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
+                Waiting Room ({waitingParticipants.length})
+              </button>
+              <button type="button" className={styles.messageButton} disabled title="Meeting chat isn’t available yet">Message</button>
+            </div>
+            {isWaitingExpanded && waitingParticipants.map((p) => {
+              const waitingMenuOpen = openMenuId === `waiting:${p.id}`;
+              return (
+                <div key={p.id} className={styles.waitingRow}>
+                  <div className={styles.userInfo}>
+                    <span className={`${styles.avatar} ${styles.waitingAvatar}`}>{getInitials(p.name)}</span>
+                    <span className={styles.name}>{p.name}<span className={styles.nameSuffix}>(Guest)</span></span>
+                  </div>
+                  <div className={styles.waitingActions}>
+                    <div className={styles.moreWrap}>
+                      <button type="button" className={styles.moreBtn} aria-label={`More options for ${p.name}`} onClick={() => setOpenMenuId(waitingMenuOpen ? null : `waiting:${p.id}`)}>
+                        <MoreDotsIcon size={15} />
+                      </button>
+                      {waitingMenuOpen && (
+                        <div className={styles.menu} role="menu">
+                          <button type="button" role="menuitem" className={`${styles.menuItem} ${styles.menuItemDanger}`} onClick={() => {
+                            setOpenMenuId(null);
+                            onDenyParticipant(p.id);
+                          }}>Remove</button>
+                        </div>
+                      )}
+                    </div>
+                    <button type="button" className={styles.admitBtn} onClick={() => onAdmitParticipant(p.id)}>Admit</button>
+                  </div>
                 </div>
-                <div className={styles.waitingActions}>
-                  <button type="button" className={styles.denyBtn} onClick={() => onDenyParticipant(p.id)}>
-                    Remove
-                  </button>
-                  <button type="button" className={styles.admitBtn} onClick={() => onAdmitParticipant(p.id)}>
-                    Admit
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </section>
         )}
         {participants.map((p, idx) => {
@@ -127,19 +156,25 @@ export function ParticipantsSidebar({
                   </button>
                 )}
 
-                <span
-                  className={`${styles.statusIcon} ${p.is_muted ? styles.statusMuted : ""}`}
-                  title={p.is_muted ? "Muted" : "Unmuted"}
-                >
-                  {p.is_muted ? <MicOffIcon size={15} /> : <MicOnIcon size={15} />}
-                </span>
-
-                <span
-                  className={`${styles.statusIcon} ${p.is_camera_off ? styles.statusMuted : ""}`}
-                  title={p.is_camera_off ? "Camera Off" : "Camera On"}
-                >
-                  {p.is_camera_off ? <VideoOffIcon size={15} /> : <VideoOnIcon size={15} />}
-                </span>
+                {isLocalHost && isSelf ? (
+                  <>
+                    <button type="button" className={`${styles.statusIcon} ${p.is_muted ? styles.statusMuted : ""}`} onClick={onToggleSelfMic} aria-label={p.is_muted ? "Unmute your microphone" : "Mute your microphone"} title={p.is_muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={p.is_muted}>
+                      {p.is_muted ? <MicOffIcon size={15} /> : <MicOnIcon size={15} />}
+                    </button>
+                    <button type="button" className={`${styles.statusIcon} ${p.is_camera_off ? styles.statusMuted : ""}`} onClick={onToggleSelfCamera} aria-label={p.is_camera_off ? "Turn on your camera" : "Turn off your camera"} title={p.is_camera_off ? "Turn camera on" : "Turn camera off"} aria-pressed={p.is_camera_off}>
+                      {p.is_camera_off ? <VideoOffIcon size={15} /> : <VideoOnIcon size={15} />}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className={`${styles.statusIcon} ${p.is_muted ? styles.statusMuted : ""}`} title={p.is_muted ? "Muted" : "Unmuted"}>
+                      {p.is_muted ? <MicOffIcon size={15} /> : <MicOnIcon size={15} />}
+                    </span>
+                    <span className={`${styles.statusIcon} ${p.is_camera_off ? styles.statusMuted : ""}`} title={p.is_camera_off ? "Camera Off" : "Camera On"}>
+                      {p.is_camera_off ? <VideoOffIcon size={15} /> : <VideoOnIcon size={15} />}
+                    </span>
+                  </>
+                )}
 
                 {showHostActions && (
                   <div className={styles.moreWrap}>

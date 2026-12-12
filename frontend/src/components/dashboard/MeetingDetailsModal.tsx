@@ -26,6 +26,7 @@ interface MeetingDetailsModalProps {
   meeting: Meeting;
   onClose: () => void;
   onStart: (code: string, occurrenceAt?: string | null) => void;
+  onEdit: (meeting: Meeting) => void;
   onDelete: (meeting: Meeting) => Promise<void>;
 }
 
@@ -41,7 +42,7 @@ function formatDateTime(meeting: Meeting): string {
   return `${date}, ${startTime} - ${endTime}`;
 }
 
-export function MeetingDetailsModal({ meeting, onClose, onStart, onDelete }: MeetingDetailsModalProps) {
+export function MeetingDetailsModal({ meeting, onClose, onStart, onEdit, onDelete }: MeetingDetailsModalProps) {
   const [copied, setCopied] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +142,7 @@ export function MeetingDetailsModal({ meeting, onClose, onStart, onDelete }: Mee
         onClick={(event) => event.stopPropagation()}
       >
         <div className={styles.topBar}>
-          <button type="button" className={styles.iconButton} disabled aria-label="Edit meeting" title="Editing isn’t available yet">
+          <button type="button" className={styles.iconButton} onClick={() => onEdit(meeting)} disabled={meeting.status !== "scheduled"} aria-label="Edit meeting" title={meeting.status === "scheduled" ? "Edit meeting settings" : "Only scheduled meetings can be edited"}>
             <EditPencilIcon size={17} />
           </button>
           <button type="button" className={styles.iconButton} onClick={deleteMeeting} disabled={isDeleting} aria-label="Remove meeting" title="Remove meeting">

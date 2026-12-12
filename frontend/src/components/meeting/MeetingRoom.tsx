@@ -154,6 +154,15 @@ export function MeetingRoom({
       ];
 
   const handleToggleMic = async () => {
+    if (!media.hasAudioTrack) {
+      if (!(await media.enableMicrophone())) return;
+      try {
+        await updateControls(meeting.code, localParticipant.id, { action: "toggle_mute" });
+      } catch {
+        // Non-fatal; the WebSocket state will reconcile it.
+      }
+      return;
+    }
     media.toggleMic();
     try {
       await updateControls(meeting.code, localParticipant.id, {
@@ -165,6 +174,15 @@ export function MeetingRoom({
   };
 
   const handleToggleCamera = async () => {
+    if (!media.hasVideoTrack) {
+      if (!(await media.enableCamera())) return;
+      try {
+        await updateControls(meeting.code, localParticipant.id, { action: "toggle_video" });
+      } catch {
+        // Non-fatal.
+      }
+      return;
+    }
     media.toggleCamera();
     try {
       await updateControls(meeting.code, localParticipant.id, {
@@ -399,6 +417,8 @@ export function MeetingRoom({
             onMuteAll={handleHostMuteAll}
             onAdmitParticipant={(participantId) => void handleWaitingRoomAction("admit", participantId)}
             onDenyParticipant={(participantId) => void handleWaitingRoomAction("deny", participantId)}
+            onToggleSelfMic={() => void handleToggleMic()}
+            onToggleSelfCamera={() => void handleToggleCamera()}
           />
         )}
       </div>

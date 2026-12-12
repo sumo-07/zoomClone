@@ -2,8 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { CheckIcon, CloseIcon, CopyIcon, InfoIcon } from "@/components/Icons";
-import { createMeeting } from "@/lib/api";
-import { copyInviteLink, formatMeetingCode, formatMeetingTimeRange, parseMeetingCodeFromInput } from "@/lib/meeting";
+import { createMeeting, updateMeeting } from "@/lib/api";
+import { copyInviteLink, formatMeetingCode, formatMeetingTimeRange, getMeetingDate, getStoredMeetingPasscode, parseMeetingCodeFromInput } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./DashboardModals.module.css";
 
@@ -94,14 +94,18 @@ export function JoinMeetingModal({ onClose, onJoin }: JoinModalProps) {
 
 interface ScheduleModalProps {
   onClose: () => void;
-  onScheduled: (meeting: Meeting) => void;
+  onScheduled?: (meeting: Meeting) => void;
+  onUpdated?: (meeting: Meeting) => void;
   initialDate?: Date | null;
+  initialMeeting?: Meeting;
 }
 
 export function ScheduleMeetingModal({
   onClose,
   onScheduled,
+  onUpdated,
   initialDate,
+  initialMeeting,
 }: ScheduleModalProps) {
   const [title, setTitle] = useState("Team Sync");
   const [description, setDescription] = useState("");
@@ -118,10 +122,33 @@ export function ScheduleMeetingModal({
   const [audioType, setAudioType] = useState<"computer" | "telephone" | "both">("computer");
   const [joinBeforeHostMinutes, setJoinBeforeHostMinutes] = useState(5);
   const [muteOnEntry, setMuteOnEntry] = useState(false);
+  const [recordLocally, setRecordLocally] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initialMeeting) {
+      const start = getMeetingDate(initialMeeting);
+      if (start) {
+        setScheduledAt(formatLocalDateTime(start));
+        setScheduledEnd(formatLocalDateTime(new Date(start.getTime() + (initialMeeting.duration_minutes || 30) * 60_000)));
+      }
+      setTitle(initialMeeting.title);
+      setDescription(initialMeeting.description || "");
+      setTimezoneName(initialMeeting.timezone_name || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+      setRecurrence((initialMeeting.recurrence || "never") as typeof recurrence);
+      setRecurrenceCount(initialMeeting.recurrence_count || 1);
+      setInvitees(initialMeeting.invitees || "");
+      setPasscode(initialMeeting.passcode || getStoredMeetingPasscode(initialMeeting.code) || "");
+      setWaitingRoom(Boolean(initialMeeting.waiting_room));
+      setHostVideo(initialMeeting.host_video !== false);
+      setParticipantVideo(initialMeeting.participant_video !== false);
+      setAudioType((initialMeeting.audio_type || "computer") as typeof audioType);
+      setJoinBeforeHostMinutes(initialMeeting.join_before_host_minutes ?? 5);
+      setMuteOnEntry(Boolean(initialMeeting.mute_on_entry));
+      setRecordLocally(Boolean(initialMeeting.record_locally));
+      return;
+    }
     const start = initialDate ? new Date(initialDate) : new Date(Date.now() + 60 * 60 * 1000);
     if (!initialDate) start.setMinutes(0, 0, 0);
     setScheduledAt(formatLocalDateTime(start));
@@ -130,7 +157,7 @@ export function ScheduleMeetingModal({
     const random = new Uint32Array(1);
     window.crypto.getRandomValues(random);
     setPasscode(String(100000 + (random[0] % 900000)));
-  }, [initialDate]);
+  }, [initialDate, initialMeeting]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -154,7 +181,7 @@ export function ScheduleMeetingModal({
         setError("Meeting duration cannot be longer than 24 hours.");
         return;
       }
-      const meeting = await createMeeting({
+      const payload = {
         title: title.trim(),
         description: description.trim() || null,
         scheduled_at: startDate.toISOString(),
@@ -171,8 +198,15 @@ export function ScheduleMeetingModal({
         audio_type: audioType,
         join_before_host_minutes: joinBeforeHostMinutes,
         mute_on_entry: muteOnEntry,
-      });
-      onScheduled(meeting);
+        record_locally: recordLocally,
+      };
+      if (initialMeeting) {
+        const meeting = await updateMeeting(initialMeeting.code, payload);
+        onUpdated?.({ ...meeting, passcode: passcode.trim() || null });
+      } else {
+        const meeting = await createMeeting(payload);
+        onScheduled?.(meeting);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to schedule meeting.");
     } finally {
@@ -184,7 +218,7 @@ export function ScheduleMeetingModal({
     <div className="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
       <form className={`modalDialog ${styles.scheduleDialog}`} onSubmit={handleSubmit}>
         <div className="modalHeader">
-          <h2 id="schedule-modal-title" className="modalTitle">Schedule Meeting</h2>
+          <h2 id="schedule-modal-title" className="modalTitle">{initialMeeting ? "Edit Meeting" : "Schedule Meeting"}</h2>
           <button type="button" className="modalCloseBtn" onClick={onClose} aria-label="Close">
             <CloseIcon size={18} />
           </button>
@@ -291,6 +325,7 @@ export function ScheduleMeetingModal({
               <div className="formGroup"><label htmlFor="schedule-audio" className="formLabel">Audio</label><select id="schedule-audio" className="formInput" value={audioType} onChange={(e) => setAudioType(e.target.value as typeof audioType)}><option value="computer">Computer audio</option></select><span className={styles.helperText}>Browser meetings use computer audio.</span></div>
               <div className="formGroup"><label htmlFor="schedule-join-before" className="formLabel">Allow joining before host</label><select id="schedule-join-before" className="formInput" value={joinBeforeHostMinutes} onChange={(e) => setJoinBeforeHostMinutes(Number(e.target.value))}><option value={0}>Off</option><option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option></select></div>
               <label className={styles.checkRow}><input type="checkbox" checked={muteOnEntry} onChange={(e) => setMuteOnEntry(e.target.checked)} /> Mute participants upon entry</label>
+              <label className={styles.checkRow}><input type="checkbox" checked={recordLocally} onChange={(e) => setRecordLocally(e.target.checked)} /> Record locally</label>
             </div>
           </details>
 
@@ -302,7 +337,7 @@ export function ScheduleMeetingModal({
             Cancel
           </button>
           <button type="submit" className="btn btnPrimary" disabled={isSaving}>
-            {isSaving ? "Saving..." : "Save"}
+            {isSaving ? "Saving..." : initialMeeting ? "Save changes" : "Save"}
           </button>
         </div>
       </form>

@@ -210,7 +210,9 @@ export default function MeetingPage() {
     return (
       <div className={styles.statusScreen}>
         <div className={styles.statusCard}>
-          <h1 className={styles.statusTitle}>Unable to Join Meeting</h1>
+          <h1 className={styles.statusTitle}>
+            {loadError.toLowerCase().includes("expired") ? "Meeting ID Expired" : "Unable to Join Meeting"}
+          </h1>
           <p className={styles.statusText}>{loadError}</p>
           <Link href="/" className="btn btnPrimary">
             Return to Home
@@ -220,7 +222,11 @@ export default function MeetingPage() {
     );
   }
 
-  if (meeting?.status === "ended" && !joinedState && !isHostSession) {
+  if (
+    meeting?.status === "ended" &&
+    !joinedState &&
+    (!isHostSession || !meeting.can_restart)
+  ) {
     return (
       <div className={styles.statusScreen}>
         <div className={styles.statusCard}>
