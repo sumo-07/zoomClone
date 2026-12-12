@@ -1,12 +1,11 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Navbar } from "@/components/dashboard/Navbar";
-import { SideRail, type RailSection } from "@/components/dashboard/SideRail";
+import { type RailSection } from "@/components/dashboard/SideRail";
 import { MeetingRoom } from "@/components/meeting/MeetingRoom";
+import { WorkplaceMeetingShell } from "@/components/meeting/WorkplaceMeetingShell";
 import { useMediaStream, type UseMediaStreamReturn } from "@/hooks/useMediaStream";
-import { getCurrentAccount, listMeetings } from "@/lib/api";
 import type { Meeting, Participant } from "@/types/meeting";
 import styles from "./MeetingSessionShell.module.css";
 
@@ -61,27 +60,6 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
   const [activeSession, setActiveSession] = useState<ActiveMeetingSession | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
   const [pendingWaiting, setPendingWaiting] = useState<PendingWaitingSession | null>(null);
-  const [profileName, setProfileName] = useState("Alex Morgan");
-  const [shellSearchQuery, setShellSearchQuery] = useState("");
-  const [shellMeetings, setShellMeetings] = useState<Meeting[]>([]);
-
-  useEffect(() => {
-    if (!activeSession || isMinimized) return;
-    let active = true;
-    void getCurrentAccount()
-      .then((account) => {
-        if (active && account.name) setProfileName(account.name);
-      })
-      .catch(() => undefined);
-    void listMeetings()
-      .then((data) => {
-        if (active) setShellMeetings(data);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [activeSession, isMinimized]);
 
   const startMeetingSession = useCallback((session: ActiveMeetingSession) => {
     setPendingWaiting(null);
@@ -150,24 +128,10 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
       {children}
 
       {activeSession && !isMinimized && (
-        <div className={styles.embeddedBackdrop}>
-          <Navbar
-            profileName={activeSession.participant.is_host ? profileName : activeSession.participant.name}
-            searchQuery={shellSearchQuery}
-            onSearchChange={setShellSearchQuery}
-            meetings={shellMeetings}
-            onJoinOrStart={() => minimizeMeeting("home")}
-            onNavigateBack={() => minimizeMeeting("home")}
-            onNavigateForward={() => minimizeMeeting("calendar")}
-            onHistoryClick={() => minimizeMeeting("home")}
-            onOpenSettings={() => minimizeMeeting("home")}
-          />
-          <SideRail
-            activeSection={null}
-            onSelectSection={(section) => minimizeMeeting(section)}
-            onOpenSettings={() => minimizeMeeting("home")}
-          />
-        </div>
+        <WorkplaceMeetingShell
+          profileName={activeSession.participant.is_host ? undefined : activeSession.participant.name}
+          onNavigateTab={(section) => minimizeMeeting(section)}
+        />
       )}
 
       {activeSession && (

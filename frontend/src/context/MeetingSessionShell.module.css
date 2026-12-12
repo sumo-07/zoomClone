@@ -32,3 +32,13 @@
   z-index: 30000;
   overflow: hidden;
 }
+
+@media (max-width: 720px) {
+  .meetingContainerEmbedded {
+    top: 64px;
+    left: 0;
+    right: 0;
+    bottom: 60px;
+    border-radius: 0;
+  }
+}

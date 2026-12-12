@@ -3,8 +3,10 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { type RailSection } from "@/components/dashboard/SideRail";
 import { PreJoinScreen } from "@/components/meeting/PreJoinScreen";
 import { WaitingRoomScreen } from "@/components/meeting/WaitingRoomScreen";
+import { WorkplaceMeetingShell } from "@/components/meeting/WorkplaceMeetingShell";
 import { useMeetingSession } from "@/context/MeetingSessionContext";
 import { getMeeting, getWaitingRoomStatus, joinMeeting, leaveMeeting } from "@/lib/api";
 import type { Meeting, WaitingRoomStatus } from "@/types/meeting";
@@ -243,34 +245,46 @@ export default function MeetingPage() {
     };
   }, [meetingCode, waitingState, startMeetingSession]);
 
+  const handleNavigateTab = (tab: RailSection) => {
+    if (tab === "home") {
+      router.push("/");
+    } else {
+      router.push(`/?tab=${encodeURIComponent(tab)}`);
+    }
+  };
+
   if (isSameActiveSession) {
     return null;
   }
 
   if (loadingMeeting) {
     return (
-      <div className={styles.statusScreen}>
-        <div className={styles.statusCard}>
-          <h1 className={styles.statusTitle}>Preparing Meeting...</h1>
-          <p className={styles.statusText}>Connecting to Zoom Workplace</p>
+      <WorkplaceMeetingShell onNavigateTab={handleNavigateTab}>
+        <div className={styles.statusScreen}>
+          <div className={styles.statusCard}>
+            <h1 className={styles.statusTitle}>Preparing Meeting...</h1>
+            <p className={styles.statusText}>Connecting to Zoom Workplace</p>
+          </div>
         </div>
-      </div>
+      </WorkplaceMeetingShell>
     );
   }
 
   if (loadError) {
     return (
-      <div className={styles.statusScreen}>
-        <div className={styles.statusCard}>
-          <h1 className={styles.statusTitle}>
-            {loadError.toLowerCase().includes("expired") ? "Meeting ID Expired" : "Unable to Join Meeting"}
-          </h1>
-          <p className={styles.statusText}>{loadError}</p>
-          <Link href="/" className="btn btnPrimary">
-            Return to Home
-          </Link>
+      <WorkplaceMeetingShell onNavigateTab={handleNavigateTab}>
+        <div className={styles.statusScreen}>
+          <div className={styles.statusCard}>
+            <h1 className={styles.statusTitle}>
+              {loadError.toLowerCase().includes("expired") ? "Meeting ID Expired" : "Unable to Join Meeting"}
+            </h1>
+            <p className={styles.statusText}>{loadError}</p>
+            <Link href="/" className="btn btnPrimary">
+              Return to Home
+            </Link>
+          </div>
         </div>
-      </div>
+      </WorkplaceMeetingShell>
     );
   }
 
@@ -280,76 +294,82 @@ export default function MeetingPage() {
     (!isHostSession || !meeting.can_restart)
   ) {
     return (
-      <div className={styles.statusScreen}>
-        <div className={styles.statusCard}>
-          <h1 className={styles.statusTitle}>Meeting Has Ended</h1>
-          <p className={styles.statusText}>
-            This meeting ({meeting.title}) has already been ended by the host.
-          </p>
-          <Link href="/" className="btn btnPrimary">
-            Return to Home
-          </Link>
+      <WorkplaceMeetingShell onNavigateTab={handleNavigateTab}>
+        <div className={styles.statusScreen}>
+          <div className={styles.statusCard}>
+            <h1 className={styles.statusTitle}>Meeting Has Ended</h1>
+            <p className={styles.statusText}>
+              This meeting ({meeting.title}) has already been ended by the host.
+            </p>
+            <Link href="/" className="btn btnPrimary">
+              Return to Home
+            </Link>
+          </div>
         </div>
-      </div>
+      </WorkplaceMeetingShell>
     );
   }
 
   if (waitingState) {
     return (
-      <WaitingRoomScreen
-        meeting={meeting ?? { id: "", code: meetingCode, title: "Meeting", status: "scheduled" }}
-        displayName={waitingState.displayName}
-        status={waitingStatus}
-        stream={media.stream}
-        isMuted={media.isMuted}
-        isCameraOff={media.isCameraOff}
-        onToggleMic={() => {
-          if (!media.hasAudioTrack) void media.enableMicrophone();
-          else media.toggleMic();
-        }}
-        onToggleCamera={() => {
-          if (!media.hasVideoTrack) void media.enableCamera();
-          else media.toggleCamera();
-        }}
-        onLeave={() => {
-          if (waitingStatus === "waiting") {
-            void leaveMeeting(meetingCode, waitingState.participantId, waitingState.participantToken);
-          }
-          media.stopAllTracks();
-          router.push("/");
-        }}
-      />
+      <WorkplaceMeetingShell onNavigateTab={handleNavigateTab}>
+        <WaitingRoomScreen
+          meeting={meeting ?? { id: "", code: meetingCode, title: "Meeting", status: "scheduled" }}
+          displayName={waitingState.displayName}
+          status={waitingStatus}
+          stream={media.stream}
+          isMuted={media.isMuted}
+          isCameraOff={media.isCameraOff}
+          onToggleMic={() => {
+            if (!media.hasAudioTrack) void media.enableMicrophone();
+            else media.toggleMic();
+          }}
+          onToggleCamera={() => {
+            if (!media.hasVideoTrack) void media.enableCamera();
+            else media.toggleCamera();
+          }}
+          onLeave={() => {
+            if (waitingStatus === "waiting") {
+              void leaveMeeting(meetingCode, waitingState.participantId, waitingState.participantToken);
+            }
+            media.stopAllTracks();
+            router.push("/");
+          }}
+        />
+      </WorkplaceMeetingShell>
     );
   }
 
   return (
-    <PreJoinScreen
-      meeting={meeting}
-      meetingCode={meetingCode}
-      initialName={initialName}
-      stream={media.stream}
-      isMuted={media.isMuted}
-      isCameraOff={media.isCameraOff}
-      hasVideoTrack={media.hasVideoTrack}
-      permissionError={media.permissionError}
-      isJoining={isJoining}
-      joinError={joinError}
-      requiresPasscode={Boolean(meeting?.requires_passcode && !isHostSession)}
-      initialPasscode={initialPasscode}
-      onToggleMic={() => {
-        if (!media.hasAudioTrack) void requestAndEnableMedia();
-        else media.toggleMic();
-      }}
-      onToggleCamera={() => {
-        if (!media.hasVideoTrack) void requestAndEnableMedia();
-        else media.toggleCamera();
-      }}
-      onRequestMedia={requestAndEnableMedia}
-      onContinueWithoutMedia={() => {
-        media.setMutedState(true);
-        if (!media.isCameraOff) media.toggleCamera();
-      }}
-      onJoin={(name, passcode) => handleJoin(name, passcode)}
-    />
+    <WorkplaceMeetingShell onNavigateTab={handleNavigateTab}>
+      <PreJoinScreen
+        meeting={meeting}
+        meetingCode={meetingCode}
+        initialName={initialName}
+        stream={media.stream}
+        isMuted={media.isMuted}
+        isCameraOff={media.isCameraOff}
+        hasVideoTrack={media.hasVideoTrack}
+        permissionError={media.permissionError}
+        isJoining={isJoining}
+        joinError={joinError}
+        requiresPasscode={Boolean(meeting?.requires_passcode && !isHostSession)}
+        initialPasscode={initialPasscode}
+        onToggleMic={() => {
+          if (!media.hasAudioTrack) void requestAndEnableMedia();
+          else media.toggleMic();
+        }}
+        onToggleCamera={() => {
+          if (!media.hasVideoTrack) void requestAndEnableMedia();
+          else media.toggleCamera();
+        }}
+        onRequestMedia={requestAndEnableMedia}
+        onContinueWithoutMedia={() => {
+          media.setMutedState(true);
+          if (!media.isCameraOff) media.toggleCamera();
+        }}
+        onJoin={(name, passcode) => handleJoin(name, passcode)}
+      />
+    </WorkplaceMeetingShell>
   );
 }
