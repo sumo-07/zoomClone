@@ -16,6 +16,8 @@ interface MeetingRoomProps {
   meeting: Meeting;
   localParticipant: Participant;
   initialParticipants: Participant[];
+  livekitUrl?: string | null;
+  livekitToken?: string | null;
   media: UseMediaStreamReturn;
 }
 
@@ -23,6 +25,8 @@ export function MeetingRoom({
   meeting,
   localParticipant,
   initialParticipants,
+  livekitUrl,
+  livekitToken,
   media,
 }: MeetingRoomProps) {
   const router = useRouter();
@@ -68,6 +72,8 @@ export function MeetingRoom({
     meetingCode: meeting.code,
     participantId: localParticipant.id,
     localStream: media.stream,
+    livekitUrl,
+    livekitToken,
     enabled: !terminationNotice,
     onForceMute: handleForceMute,
     onAskUnmute: handleAskUnmute,

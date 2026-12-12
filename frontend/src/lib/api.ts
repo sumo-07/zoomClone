@@ -173,6 +173,8 @@ export async function joinMeeting(
     participant_id?: string;
     role?: string;
     participants?: RawParticipant[];
+    livekit_url?: string | null;
+    livekit_token?: string | null;
   }>(`/api/meetings/${encodeURIComponent(code)}/join`, {
     method: "POST",
     body: JSON.stringify({
@@ -200,6 +202,8 @@ export async function joinMeeting(
     meeting,
     participant,
     participants,
+    livekit_url: data.livekit_url ?? null,
+    livekit_token: data.livekit_token ?? null,
   };
 }
 

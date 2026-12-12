@@ -29,6 +29,8 @@ export default function MeetingPage() {
     meeting: Meeting;
     participant: Participant;
     participants: Participant[];
+    livekitUrl: string | null;
+    livekitToken: string | null;
   } | null>(null);
 
   const media = useMediaStream({ autoStart: true });
@@ -78,6 +80,8 @@ export default function MeetingPage() {
         meeting: res.meeting,
         participant: res.participant,
         participants: res.participants ?? [res.participant],
+        livekitUrl: res.livekit_url ?? null,
+        livekitToken: res.livekit_token ?? null,
       });
     } catch (err) {
       setJoinError(
@@ -135,6 +139,8 @@ export default function MeetingPage() {
         meeting={joinedState.meeting}
         localParticipant={joinedState.participant}
         initialParticipants={joinedState.participants}
+        livekitUrl={joinedState.livekitUrl}
+        livekitToken={joinedState.livekitToken}
         media={media}
       />
     );

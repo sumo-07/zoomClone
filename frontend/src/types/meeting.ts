@@ -44,6 +44,8 @@ export interface JoinMeetingResponse {
   meeting: Meeting;
   participant: Participant;
   participants?: Participant[];
+  livekit_url?: string | null;
+  livekit_token?: string | null;
 }
 
 export type ControlAction =

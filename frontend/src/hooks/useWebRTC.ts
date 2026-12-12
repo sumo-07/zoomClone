@@ -1,6 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ConnectionState,
+  Room,
+  RoomEvent,
+  Track,
+  type LocalVideoTrack,
+  type RemoteParticipant,
+} from "livekit-client";
 import { API_BASE_URL, normalizeParticipant } from "@/lib/api";
 import type { Participant, WSMessage } from "@/types/meeting";
 
@@ -8,6 +16,8 @@ export interface UseWebRTCOptions {
   meetingCode: string;
   participantId: string | null;
   localStream: MediaStream | null;
+  livekitUrl?: string | null;
+  livekitToken?: string | null;
   enabled: boolean;
   onForceMute?: () => void;
   onAskUnmute?: () => void;
@@ -52,6 +62,8 @@ export function useWebRTC({
   meetingCode,
   participantId,
   localStream,
+  livekitUrl,
+  livekitToken,
   enabled,
   onForceMute,
   onAskUnmute,
@@ -63,7 +75,10 @@ export function useWebRTC({
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
 
+  const isLiveKitMode = Boolean(livekitUrl && livekitToken);
+
   const wsRef = useRef<WebSocket | null>(null);
+  const roomRef = useRef<Room | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const localStreamRef = useRef<MediaStream | null>(localStream);
@@ -76,10 +91,92 @@ export function useWebRTC({
   const callbacksRef = useRef({ onForceMute, onAskUnmute, onRemoved, onMeetingEnded });
   callbacksRef.current = { onForceMute, onAskUnmute, onRemoved, onMeetingEnded };
 
-  // Sync localStream to active peer connections when stream becomes available
+  const syncLocalTracksToRoom = useCallback(async (room: Room, stream: MediaStream | null) => {
+    if (!stream || room.state !== ConnectionState.Connected) return;
+
+    const audioTrack = stream.getAudioTracks()[0] ?? null;
+    const videoTrack = stream.getVideoTracks()[0] ?? null;
+
+    const audioPub = Array.from(room.localParticipant.audioTrackPublications.values())[0];
+    if (audioTrack) {
+      try {
+        if (audioPub?.track) {
+          if (audioPub.track.mediaStreamTrack !== audioTrack) {
+            await audioPub.track.replaceTrack(audioTrack, { userProvidedTrack: true });
+          }
+        } else {
+          await room.localParticipant.publishTrack(audioTrack, {
+            source: Track.Source.Microphone,
+          });
+        }
+      } catch {
+        // Ignore track publish race during disconnect
+      }
+    }
+
+    const videoPub = Array.from(room.localParticipant.videoTrackPublications.values())[0];
+    if (videoTrack) {
+      try {
+        if (videoPub?.track) {
+          if (videoPub.track.mediaStreamTrack !== videoTrack) {
+            await (videoPub.track as LocalVideoTrack).replaceTrack(videoTrack, {
+              userProvidedTrack: true,
+            });
+          }
+        } else {
+          await room.localParticipant.publishTrack(videoTrack, {
+            source: Track.Source.Camera,
+          });
+        }
+      } catch {
+        // Ignore track publish race during disconnect
+      }
+    }
+  }, []);
+
+  const rebuildRemoteStream = useCallback((participant: RemoteParticipant) => {
+    const identity = participant.identity;
+    if (!identity) return;
+
+    const tracks: MediaStreamTrack[] = [];
+    participant.trackPublications.forEach((pub) => {
+      if (pub.isSubscribed && pub.track?.mediaStreamTrack) {
+        tracks.push(pub.track.mediaStreamTrack);
+      }
+    });
+
+    setRemoteStreams((prev) => {
+      if (tracks.length === 0) {
+        if (!(identity in prev)) return prev;
+        const next = { ...prev };
+        delete next[identity];
+        return next;
+      }
+      return {
+        ...prev,
+        [identity]: new MediaStream(tracks),
+      };
+    });
+  }, []);
+
+  const removeRemoteStream = useCallback((identity: string) => {
+    if (!identity) return;
+    setRemoteStreams((prev) => {
+      if (!(identity in prev)) return prev;
+      const next = { ...prev };
+      delete next[identity];
+      return next;
+    });
+  }, []);
+
+  // Sync localStream to active LiveKit room or P2P peer connections when stream becomes available
   useEffect(() => {
     localStreamRef.current = localStream;
     if (!localStream) return;
+
+    if (roomRef.current && roomRef.current.state === ConnectionState.Connected) {
+      void syncLocalTracksToRoom(roomRef.current, localStream);
+    }
 
     peersRef.current.forEach((pc) => {
       const senders = pc.getSenders();
@@ -92,7 +189,7 @@ export function useWebRTC({
         }
       });
     });
-  }, [localStream]);
+  }, [localStream, syncLocalTracksToRoom]);
 
   const setInitialParticipants = useCallback((list: Participant[]) => {
     setParticipants(list.map((p) => normalizeParticipant(p)));
@@ -222,6 +319,31 @@ export function useWebRTC({
   );
 
   const replaceVideoTrack = useCallback(async (newTrack: MediaStreamTrack | null) => {
+    const room = roomRef.current;
+    if (room && room.state === ConnectionState.Connected) {
+      const videoPub = Array.from(room.localParticipant.videoTrackPublications.values())[0];
+      try {
+        if (newTrack) {
+          if (videoPub?.track) {
+            if (videoPub.track.mediaStreamTrack !== newTrack) {
+              await (videoPub.track as LocalVideoTrack).replaceTrack(newTrack, {
+                userProvidedTrack: true,
+              });
+            }
+          } else {
+            await room.localParticipant.publishTrack(newTrack, {
+              source: Track.Source.Camera,
+            });
+          }
+        } else if (videoPub?.track) {
+          await room.localParticipant.unpublishTrack(videoPub.track, false);
+        }
+      } catch {
+        // Ignore track replacement errors during disconnect
+      }
+      return;
+    }
+
     const tasks: Promise<void>[] = [];
     peersRef.current.forEach((pc) => {
       const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
@@ -251,6 +373,12 @@ export function useWebRTC({
       wsRef.current.onclose = null;
       wsRef.current.close();
       wsRef.current = null;
+    }
+    if (roomRef.current) {
+      const room = roomRef.current;
+      roomRef.current = null;
+      room.removeAllListeners();
+      void room.disconnect();
     }
     closeAllConnections();
     setIsConnected(false);
@@ -337,10 +465,12 @@ export function useWebRTC({
               }
               return Array.from(byId.values());
             });
-            // Newly joined peer initiates offers to existing peers
-            for (const peerId of peerIds) {
-              if (peerId !== participantId) {
-                await createAndSendOffer(peerId);
+            // Newly joined peer initiates offers to existing peers in P2P fallback mode
+            if (!isLiveKitMode) {
+              for (const peerId of peerIds) {
+                if (peerId !== participantId) {
+                  await createAndSendOffer(peerId);
+                }
               }
             }
             break;
@@ -364,12 +494,17 @@ export function useWebRTC({
           case "peer-left": {
             const leftId = msg.participant_id ?? msg.from_id ?? msg.from;
             if (leftId) {
-              closePeerConnection(leftId);
+              if (!isLiveKitMode) {
+                closePeerConnection(leftId);
+              } else {
+                removeRemoteStream(leftId);
+              }
               setParticipants((prev) => prev.filter((p) => p.id !== leftId));
             }
             break;
           }
           case "offer": {
+            if (isLiveKitMode) break;
             const fromId = msg.from_id ?? msg.from;
             if (!fromId || !msg.sdp) break;
             const pc = getOrCreatePeerConnection(fromId);
@@ -389,6 +524,7 @@ export function useWebRTC({
             break;
           }
           case "answer": {
+            if (isLiveKitMode) break;
             const fromId = msg.from_id ?? msg.from;
             if (!fromId || !msg.sdp) break;
             const pc = peersRef.current.get(fromId);
@@ -403,6 +539,7 @@ export function useWebRTC({
             break;
           }
           case "ice-candidate": {
+            if (isLiveKitMode) break;
             const fromId = msg.from_id ?? msg.from;
             if (!fromId || !msg.candidate) break;
             const pc = peersRef.current.get(fromId);
@@ -480,8 +617,61 @@ export function useWebRTC({
       };
     };
 
-    // Defer 0ms so StrictMode's immediate unmount cancels before opening a socket
-    const mountTimer = setTimeout(connect, 0);
+    const connectLiveKit = async (url: string, token: string) => {
+      if (disposed || intentionalCloseRef.current) return;
+
+      const room = new Room({
+        adaptiveStream: true,
+        dynacast: true,
+      });
+      roomRef.current = room;
+
+      room.on(RoomEvent.TrackSubscribed, (_track, _pub, participant) => {
+        if (disposed) return;
+        rebuildRemoteStream(participant);
+      });
+      room.on(RoomEvent.TrackUnsubscribed, (_track, _pub, participant) => {
+        if (disposed) return;
+        rebuildRemoteStream(participant);
+      });
+      room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+        if (disposed) return;
+        removeRemoteStream(participant.identity);
+      });
+      room.on(RoomEvent.Reconnecting, () => {
+        if (!disposed) setIsReconnecting(true);
+      });
+      room.on(RoomEvent.Reconnected, () => {
+        if (!disposed) setIsReconnecting(false);
+      });
+      room.on(RoomEvent.Disconnected, () => {
+        if (disposed || intentionalCloseRef.current) return;
+        setRemoteStreams({});
+      });
+
+      try {
+        await room.connect(url, token);
+        if (disposed || intentionalCloseRef.current) {
+          room.removeAllListeners();
+          await room.disconnect();
+          return;
+        }
+        room.remoteParticipants.forEach((p) => rebuildRemoteStream(p));
+        if (localStreamRef.current) {
+          await syncLocalTracksToRoom(room, localStreamRef.current);
+        }
+      } catch {
+        // LiveKit connection failure; WS remains active and disconnect() cleans up
+      }
+    };
+
+    // Defer 0ms so StrictMode's immediate unmount cancels before opening a socket or LiveKit room
+    const mountTimer = setTimeout(() => {
+      connect();
+      if (isLiveKitMode && livekitUrl && livekitToken) {
+        void connectLiveKit(livekitUrl, livekitToken);
+      }
+    }, 0);
 
     return () => {
       disposed = true;
@@ -492,12 +682,18 @@ export function useWebRTC({
     enabled,
     meetingCode,
     participantId,
+    isLiveKitMode,
+    livekitUrl,
+    livekitToken,
     closePeerConnection,
     createAndSendOffer,
     disconnect,
     flushPendingIce,
     getOrCreatePeerConnection,
+    rebuildRemoteStream,
+    removeRemoteStream,
     sendWS,
+    syncLocalTracksToRoom,
   ]);
 
   return {
