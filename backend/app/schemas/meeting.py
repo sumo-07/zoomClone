@@ -29,7 +29,7 @@ class MeetingCreate(BaseModel):
     recurrence: Literal["never", "daily", "weekly", "monthly"] = "never"
     recurrence_count: int = Field(default=1, ge=1, le=52)
     invitees: str | None = Field(default=None, max_length=4000)
-    passcode: str | None = Field(default=None, max_length=32)
+    passcode: str | None = Field(default=None, min_length=6, max_length=6, pattern=r"^\d{6}$")
     waiting_room: bool = False
     host_video: bool = True
     participant_video: bool = True
@@ -64,12 +64,15 @@ class MeetingOut(BaseModel):
     mute_on_entry: bool = False
     record_locally: bool = False
     requires_passcode: bool = False
+    last_started_at: datetime | None = None
+    restart_expires_at: datetime | None = None
+    can_restart: bool = False
     created_at: datetime
     ended_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
-    @field_serializer("scheduled_at", "created_at", "ended_at", when_used="json")
+    @field_serializer("scheduled_at", "created_at", "ended_at", "last_started_at", "restart_expires_at", when_used="json")
     def serialize_utc_datetime(self, value: datetime | None) -> datetime | None:
         if value is not None and value.tzinfo is None:
             return value.replace(tzinfo=timezone.utc)
@@ -105,6 +108,7 @@ class JoinMeetingRequest(BaseModel):
     is_host: bool = False
     host_token: str | None = None
     participant_id: str | None = None
+    occurrence_at: datetime | None = None
     passcode: str | None = None
     is_muted: bool = False
     is_video_on: bool = True

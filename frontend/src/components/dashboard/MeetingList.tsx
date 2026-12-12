@@ -34,7 +34,7 @@ interface MeetingListProps {
   recentMeetings: Meeting[];
   isLoading?: boolean;
   searchQuery?: string;
-  onJoinOrStart: (code: string) => void;
+  onJoinOrStart: (code: string, occurrenceAt?: string | null) => void;
   onSelectMeeting: (meeting: Meeting) => void;
   onScheduleClick?: () => void;
   onRefresh?: () => Promise<void> | void;
@@ -451,21 +451,25 @@ export function MeetingList({
                           className={styles.startBtn}
                           onClick={(event) => {
                             event.stopPropagation();
-                            onJoinOrStart(meeting.code);
+                            onJoinOrStart(meeting.code, meeting.recurrence !== "never" ? meeting.scheduled_at : null);
                           }}
                         >
                           {isActive ? "Join" : "Start"}
                         </button>
-                      ) : (
+                      ) : meeting.can_restart ? (
                         <button
                           type="button"
                           className={styles.rejoinBtn}
                           onClick={(event) => {
                             event.stopPropagation();
-                            onJoinOrStart(meeting.code);
+                            onJoinOrStart(meeting.code, meeting.recurrence !== "never" ? meeting.scheduled_at : null);
                           }}
                         >
-                          Join
+                          Start
+                        </button>
+                      ) : (
+                        <button type="button" className={styles.rejoinBtn} disabled title="This meeting ID has expired">
+                          Expired
                         </button>
                       )}
 

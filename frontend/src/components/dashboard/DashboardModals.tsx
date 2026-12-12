@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { CheckIcon, CloseIcon, CopyIcon } from "@/components/Icons";
+import { CheckIcon, CloseIcon, CopyIcon, InfoIcon } from "@/components/Icons";
 import { createMeeting } from "@/lib/api";
 import { copyInviteLink, formatMeetingCode, formatMeetingTimeRange, parseMeetingCodeFromInput } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
@@ -127,6 +127,9 @@ export function ScheduleMeetingModal({
     setScheduledAt(formatLocalDateTime(start));
     setScheduledEnd(formatLocalDateTime(new Date(start.getTime() + 30 * 60_000)));
     setTimezoneName(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+    const random = new Uint32Array(1);
+    window.crypto.getRandomValues(random);
+    setPasscode(String(100000 + (random[0] % 900000)));
   }, [initialDate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -262,10 +265,21 @@ export function ScheduleMeetingModal({
               <div className="formGroup"><label className="formLabel">Meeting ID</label><div className={styles.generatedId}>Generate automatically</div></div>
               <div className="formGroup">
                 <label htmlFor="schedule-passcode" className="formLabel">Passcode</label>
-                <input id="schedule-passcode" className="formInput" value={passcode} maxLength={32} onChange={(e) => setPasscode(e.target.value)} placeholder="Optional custom passcode" />
+                <div className={styles.passcodeControl}>
+                  <input id="schedule-passcode" className="formInput" value={passcode} maxLength={6} inputMode="numeric" pattern="[0-9]{6}" onChange={(e) => setPasscode(e.target.value.replace(/\D/g, "").slice(0, 6))} required aria-describedby="schedule-passcode-help" />
+                  <span className={styles.passcodeInfoWrap}>
+                    <button type="button" className={styles.passcodeInfoButton} aria-label="Passcode information" aria-describedby="schedule-passcode-tooltip">
+                      <InfoIcon size={17} />
+                    </button>
+                    <span id="schedule-passcode-tooltip" className={styles.passcodeTooltip} role="tooltip">
+                      The passcode will be embedded in the invite link. Users joining with the invite link won’t have to enter it manually. A numeric passcode will be generated for users who dial in from a phone or room system.
+                    </span>
+                  </span>
+                </div>
+                <span id="schedule-passcode-help" className={styles.helperText}>Only people with the invite link or passcode can join.</span>
               </div>
               <label className={styles.checkRow}><input type="checkbox" checked={waitingRoom} onChange={(e) => setWaitingRoom(e.target.checked)} /> Waiting room</label>
-              <span className={styles.helperText}>Guests wait until you admit them from the Participants panel.</span>
+              <span className={styles.helperText}>Only guests admitted by the host can join the meeting.</span>
             </div>
           </details>
 

@@ -37,6 +37,7 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
             "join_before_host_minutes": "INTEGER NOT NULL DEFAULT 5",
             "mute_on_entry": "BOOLEAN NOT NULL DEFAULT 0",
             "record_locally": "BOOLEAN NOT NULL DEFAULT 0",
+            "last_started_at": "DATETIME",
         }
         for name, definition in migrations.items():
             if cols and name not in cols:

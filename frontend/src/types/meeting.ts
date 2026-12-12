@@ -11,6 +11,8 @@ export interface Meeting {
   series_id?: string | null;
   invitees?: string | null;
   passcode?: string | null;
+  restart_expires_at?: string | null;
+  can_restart?: boolean;
   waiting_room?: boolean;
   host_video?: boolean;
   participant_video?: boolean;
@@ -70,6 +72,7 @@ export interface JoinMeetingRequest {
   is_muted?: boolean;
   is_camera_off?: boolean;
   participant_id?: string;
+  occurrence_at?: string | null;
 }
 
 export interface JoinMeetingResponse {

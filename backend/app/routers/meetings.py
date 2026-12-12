@@ -1,5 +1,4 @@
 import secrets
-import calendar
 import uuid
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -30,6 +29,14 @@ from app.services.ws_manager import ws_manager
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 
 
+def _sort_datetime(value: datetime | None) -> float:
+    if value is None:
+        return 0.0
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.timestamp()
+
+
 def _get_meeting_or_404(db: Session, code: str) -> Meeting:
     meeting = db.query(Meeting).filter(Meeting.meeting_code == code).first()
     if meeting is None:
@@ -43,19 +50,61 @@ def _participant_payload(participant: Participant) -> dict:
 
 @router.get("", response_model=MeetingListResponse)
 def list_meetings(db: Session = Depends(get_db)) -> MeetingListResponse:
-    """List upcoming/live meetings and recent ended meetings."""
-    upcoming = (
-        db.query(Meeting)
-        .filter(Meeting.status.in_(["scheduled", "live"]))
-        .order_by(Meeting.scheduled_at.asc().nulls_last(), Meeting.created_at.desc())
-        .all()
-    )
-    recent = (
-        db.query(Meeting)
-        .filter(Meeting.status == "ended")
-        .order_by(Meeting.ended_at.desc().nulls_last(), Meeting.created_at.desc())
-        .all()
-    )
+    """Expand recurring series into calendar events that share one meeting ID."""
+    now = datetime.now(timezone.utc)
+    source_meetings = db.query(Meeting).all()
+    upcoming: list[MeetingOut] = []
+    recent: list[MeetingOut] = []
+
+    for meeting in source_meetings:
+        expiry = meeting_service.get_restart_expiration(meeting)
+        expired = bool(expiry and now > expiry and meeting.status != "live")
+        if meeting.status == "ended" or expired:
+            recent.append(
+                MeetingOut.model_validate(meeting).model_copy(
+                    update={"status": "ended", "can_restart": meeting.can_restart}
+                )
+            )
+            continue
+
+        if meeting.recurrence != "never" and meeting.scheduled_at:
+            occurrences = meeting_service.get_meeting_occurrences(meeting)
+            future_occurrences = [occurrence for occurrence in occurrences if occurrence >= now]
+            if not future_occurrences and meeting.status != "live":
+                recent.append(
+                    MeetingOut.model_validate(meeting).model_copy(
+                        update={"status": "ended", "can_restart": meeting_service.can_restart_meeting(meeting, now)}
+                    )
+                )
+                continue
+            if meeting.status == "live":
+                active_start = meeting.last_started_at or meeting.scheduled_at
+                upcoming.append(
+                    MeetingOut.model_validate(meeting).model_copy(
+                        update={
+                            "id": f"{meeting.id}:active",
+                            "scheduled_at": active_start,
+                            "status": "live",
+                        }
+                    )
+                )
+            for index, occurrence in enumerate(occurrences):
+                if occurrence not in future_occurrences:
+                    continue
+                upcoming.append(
+                    MeetingOut.model_validate(meeting).model_copy(
+                        update={
+                            "id": f"{meeting.id}:occurrence:{index}",
+                            "scheduled_at": occurrence,
+                            "status": "scheduled",
+                        }
+                    )
+                )
+        else:
+            upcoming.append(MeetingOut.model_validate(meeting))
+
+    upcoming.sort(key=lambda meeting: _sort_datetime(meeting.scheduled_at or meeting.created_at))
+    recent.sort(key=lambda meeting: _sort_datetime(meeting.ended_at or meeting.created_at), reverse=True)
     return MeetingListResponse(upcoming=upcoming, recent=recent)
 
 
@@ -71,57 +120,37 @@ def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)) -> Mee
 
     series_id = str(uuid.uuid4()) if payload.recurrence != "never" else None
     count = payload.recurrence_count if series_id else 1
-    first_meeting: Meeting | None = None
-    start = payload.scheduled_at
-    for occurrence in range(count):
-        occurrence_start = start
-        if start and occurrence:
-            local_start = start.astimezone(meeting_timezone)
-            if payload.recurrence == "daily":
-                local_start += timedelta(days=occurrence)
-            elif payload.recurrence == "weekly":
-                local_start += timedelta(weeks=occurrence)
-            else:
-                month_index = local_start.month - 1 + occurrence
-                year = local_start.year + month_index // 12
-                month = month_index % 12 + 1
-                day = min(local_start.day, calendar.monthrange(year, month)[1])
-                local_start = local_start.replace(year=year, month=month, day=day)
-            occurrence_start = local_start.astimezone(timezone.utc)
-
-        meeting = Meeting(
-            meeting_code=meeting_service.generate_meeting_code(db),
-            title=payload.title.strip(),
-            description=payload.description,
-            host_id=host.id,
-            host_secret=host_secret,
-            status="live" if payload.is_instant else "scheduled",
-            is_instant=payload.is_instant,
-            scheduled_at=occurrence_start,
-            duration_minutes=payload.duration_minutes,
-            timezone_name=payload.timezone_name,
-            recurrence=payload.recurrence,
-            recurrence_count=count,
-            series_id=series_id,
-            invitees=payload.invitees,
-            passcode=payload.passcode or (
-                secrets.token_urlsafe(5)[:8] if not payload.is_instant else None
-            ),
-            waiting_room=payload.waiting_room,
-            host_video=payload.host_video,
-            participant_video=payload.participant_video,
-            audio_type=payload.audio_type,
-            join_before_host_minutes=payload.join_before_host_minutes,
-            mute_on_entry=payload.mute_on_entry,
-            record_locally=payload.record_locally,
-        )
-        db.add(meeting)
-        if first_meeting is None:
-            first_meeting = meeting
+    meeting = Meeting(
+        meeting_code=meeting_service.generate_meeting_code(db),
+        title=payload.title.strip(),
+        description=payload.description,
+        host_id=host.id,
+        host_secret=host_secret,
+        status="live" if payload.is_instant else "scheduled",
+        is_instant=payload.is_instant,
+        scheduled_at=payload.scheduled_at,
+        duration_minutes=payload.duration_minutes,
+        timezone_name=payload.timezone_name,
+        recurrence=payload.recurrence,
+        recurrence_count=count,
+        series_id=series_id,
+        invitees=payload.invitees,
+        passcode=payload.passcode or (
+            str(secrets.randbelow(900000) + 100000) if not payload.is_instant else None
+        ),
+        waiting_room=payload.waiting_room,
+        host_video=payload.host_video,
+        participant_video=payload.participant_video,
+        audio_type=payload.audio_type,
+        join_before_host_minutes=payload.join_before_host_minutes,
+        mute_on_entry=payload.mute_on_entry,
+        record_locally=payload.record_locally,
+        last_started_at=datetime.now(timezone.utc) if payload.is_instant else None,
+    )
+    db.add(meeting)
     db.commit()
-    assert first_meeting is not None
-    db.refresh(first_meeting)
-    return MeetingCreateOut.model_validate(first_meeting).model_copy(update={"host_token": host_secret})
+    db.refresh(meeting)
+    return MeetingCreateOut.model_validate(meeting).model_copy(update={"host_token": host_secret})
 
 
 @router.get("/{code}", response_model=MeetingDetailResponse)
@@ -130,6 +159,20 @@ def get_meeting(code: str, db: Session = Depends(get_db)) -> MeetingDetailRespon
     meeting = _get_meeting_or_404(db, code)
     participants = meeting_service.get_active_participants(db, meeting.id)
     return MeetingDetailResponse(meeting=meeting, participants=participants)
+
+
+@router.get("/{code}/passcode")
+def get_meeting_passcode(
+    code: str,
+    x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
+    db: Session = Depends(get_db),
+) -> dict[str, str | None]:
+    meeting = _get_meeting_or_404(db, code)
+    if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
+        x_host_token, meeting.host_secret
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+    return {"passcode": meeting.passcode}
 
 
 @router.get("/{code}/waiting-room")
@@ -211,10 +254,6 @@ def join_meeting(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Meeting not found or ended"
         )
-    if meeting.status == "ended":
-        raise HTTPException(
-            status_code=status.HTTP_410_GONE, detail="Meeting not found or ended"
-        )
     has_valid_host_token = bool(
         payload.host_token
         and meeting.host_secret
@@ -239,21 +278,64 @@ def join_meeting(
         if existing_participant.role == "host" and not has_valid_host_token:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
         is_host = existing_participant.role == "host"
+    now = datetime.now(timezone.utc)
+    if meeting.is_instant and meeting.status == "ended":
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Instant meetings cannot be restarted")
+    if meeting.status == "ended" and not (has_valid_host_token and is_host):
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail="Meeting not found or ended"
+        )
+    if meeting.status == "ended" and is_host and not meeting_service.can_restart_meeting(meeting, now):
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
+    if meeting.status != "live" and not meeting.is_instant:
+        expiry = meeting_service.get_restart_expiration(meeting)
+        if expiry is not None and now > expiry:
+            raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
     if meeting.passcode and not is_host and not secrets.compare_digest(
         payload.passcode or "", meeting.passcode
     ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Passcode is incorrect")
-    if meeting.status == "scheduled" and not is_host and meeting.scheduled_at:
-        starts_at = meeting.scheduled_at
+    occurrence_start = meeting.scheduled_at
+    if meeting.recurrence != "never":
+        occurrences = meeting_service.get_meeting_occurrences(meeting)
+        if payload.occurrence_at is not None:
+            requested_start = payload.occurrence_at
+            if requested_start.tzinfo is None:
+                requested_start = requested_start.replace(tzinfo=timezone.utc)
+            occurrence_start = next(
+                (item for item in occurrences if abs((item - requested_start).total_seconds()) < 1),
+                None,
+            )
+            if occurrence_start is None:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid meeting occurrence")
+        else:
+            occurrence_start = next((item for item in occurrences if item >= now), meeting.scheduled_at)
+    if meeting.status == "scheduled" and not is_host and occurrence_start:
+        starts_at = occurrence_start
         if starts_at.tzinfo is None:
             starts_at = starts_at.replace(tzinfo=timezone.utc)
         join_opens_at = starts_at - timedelta(minutes=meeting.join_before_host_minutes)
-        if datetime.now(timezone.utc) < join_opens_at:
+        if now < join_opens_at:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The host has not started this meeting yet")
     role = "host" if is_host else "participant"
 
-    if meeting.status == "scheduled" and is_host:
+    if meeting.status == "ended" and is_host:
+        restarted_at = now
+        stale_waiting_participants = db.query(Participant).filter(
+            Participant.meeting_id == meeting.id,
+            Participant.is_waiting.is_(True),
+            Participant.left_at.is_(None),
+        ).all()
+        for waiting_participant in stale_waiting_participants:
+            waiting_participant.is_waiting = False
+            waiting_participant.is_removed = True
+            waiting_participant.left_at = restarted_at
         meeting.status = "live"
+        meeting.ended_at = None
+        meeting.last_started_at = restarted_at
+    elif meeting.status == "scheduled" and is_host:
+        meeting.status = "live"
+        meeting.last_started_at = now
 
     if existing_participant is None:
         participant = Participant(
@@ -468,10 +550,11 @@ async def update_controls(
     # action == "end"
     now = datetime.now(timezone.utc)
     meeting_service.cancel_auto_end_timer(code)
-    meeting.status = "ended"
+    meeting.status = "scheduled" if meeting_service.has_future_occurrences(meeting, now) else "ended"
     meeting.ended_at = now
     for p in meeting_service.get_active_participants(db, meeting.id):
         p.left_at = now
+    meeting_service.close_waiting_participants(db, meeting, now)
     db.commit()
     await ws_manager.broadcast(code, {"type": "meeting-ended", "meeting_code": code})
     return {"status": "ended", "meeting_code": code}
