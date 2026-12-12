@@ -282,7 +282,18 @@ export function ScheduleMeetingModal({
             </div>
             <div className="formGroup">
               <label htmlFor="schedule-repeat" className="formLabel">Repeat</label>
-              <select id="schedule-repeat" className="formInput" value={recurrence} onChange={(e) => setRecurrence(e.target.value as typeof recurrence)}>
+              <select
+                id="schedule-repeat"
+                className="formInput"
+                value={recurrence}
+                onChange={(e) => {
+                  const next = e.target.value as typeof recurrence;
+                  setRecurrence(next);
+                  if (next !== "never" && recurrenceCount < 2) {
+                    setRecurrenceCount(10);
+                  }
+                }}
+              >
                 <option value="never">Never</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
               </select>
             </div>

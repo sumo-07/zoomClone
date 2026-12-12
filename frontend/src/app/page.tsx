@@ -478,6 +478,10 @@ export default function DashboardPage() {
             storeMeetingPasscode(meeting.code, meeting.passcode);
             setEditingMeeting(null);
             setSelectedMeeting(meeting);
+            setMeetings((prev) => {
+              const rest = prev.filter((item) => item.code !== meeting.code);
+              return [meeting, ...rest];
+            });
             void fetchMeetings();
           }}
         />

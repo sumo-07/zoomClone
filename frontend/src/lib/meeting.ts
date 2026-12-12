@@ -218,3 +218,202 @@ export function formatDateHeaderLabel(date: Date): string {
     ...(sameYear ? {} : { year: "numeric" }),
   });
 }
+
+const WEEKDAY_TOKEN_MAP: Record<string, number> = {
+  su: 0,
+  sun: 0,
+  sunday: 0,
+  mo: 1,
+  mon: 1,
+  monday: 1,
+  tu: 2,
+  tue: 2,
+  tuesday: 2,
+  we: 3,
+  wed: 3,
+  wednesday: 3,
+  th: 4,
+  thu: 4,
+  thursday: 4,
+  fr: 5,
+  fri: 5,
+  friday: 5,
+  sa: 6,
+  sat: 6,
+  saturday: 6,
+};
+
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+}
+
+function endOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+}
+
+function makeOccurrenceDate(base: Date, year: number, month: number, day: number): Date {
+  return new Date(
+    year,
+    month,
+    day,
+    base.getHours(),
+    base.getMinutes(),
+    base.getSeconds(),
+    base.getMilliseconds()
+  );
+}
+
+function parseRecurrenceDays(days?: Array<number | string> | null): number[] {
+  if (!Array.isArray(days) || days.length === 0) return [];
+  const parsed = new Set<number>();
+  for (const item of days) {
+    if (typeof item === "number" && item >= 0 && item <= 6) {
+      parsed.add(item);
+    } else if (typeof item === "string") {
+      const normalized = item.trim().toLowerCase();
+      if (normalized in WEEKDAY_TOKEN_MAP) {
+        parsed.add(WEEKDAY_TOKEN_MAP[normalized]);
+      } else {
+        const num = Number(normalized);
+        if (!Number.isNaN(num) && num >= 0 && num <= 6) parsed.add(num);
+      }
+    }
+  }
+  return Array.from(parsed).sort((a, b) => a - b);
+}
+
+function getSeriesKey(meeting: Meeting): string {
+  if (meeting.series_id) return meeting.series_id;
+  const baseId = meeting.id.replace(/:(occurrence:\d+|active)$/, "");
+  return baseId || meeting.code;
+}
+
+/**
+ * Expand scheduled/live recurring meetings across [rangeStart, rangeEnd] (inclusive),
+ * preserving the original scheduled_at hour/minute and deduplicating by (seriesKey, dateKey).
+ */
+export function expandMeetingsForDateRange(
+  meetings: Meeting[],
+  rangeStart: Date,
+  rangeEnd: Date
+): Meeting[] {
+  const windowStart = startOfDay(rangeStart);
+  const windowEnd = endOfDay(rangeEnd);
+  if (windowEnd < windowStart) return [];
+
+  const result: Meeting[] = [];
+  const seen = new Set<string>();
+
+  const pushIfInRange = (meeting: Meeting, occDate: Date, isSynthetic: boolean) => {
+    const dateKey = toDateKey(occDate);
+    const dedupKey = `${getSeriesKey(meeting)}|${dateKey}`;
+    if (seen.has(dedupKey)) return;
+    if (occDate < windowStart || occDate > windowEnd) return;
+    seen.add(dedupKey);
+    if (!isSynthetic) {
+      result.push(meeting);
+      return;
+    }
+    const baseId = meeting.id.replace(/:(occurrence:\d+|active)$/, "");
+    result.push({
+      ...meeting,
+      id: `${baseId}:occurrence:${dateKey}`,
+      scheduled_at: occDate.toISOString(),
+    });
+  };
+
+  for (const meeting of meetings) {
+    const baseDate = getMeetingDate(meeting);
+    if (!baseDate) continue;
+
+    const recurrenceType = (meeting.recurrence_type || meeting.recurrence || "never").toLowerCase();
+    const isActiveInstance = /:active$/.test(meeting.id);
+
+    if (
+      meeting.status === "ended" ||
+      isActiveInstance ||
+      !meeting.scheduled_at ||
+      (recurrenceType !== "daily" && recurrenceType !== "weekly" && recurrenceType !== "monthly")
+    ) {
+      pushIfInRange(meeting, baseDate, false);
+      continue;
+    }
+
+    const occMatch = meeting.id.match(/:occurrence:(\d+)$/);
+    const startIndex = occMatch ? Number(occMatch[1]) : 0;
+    const rawCount = meeting.recurrence_count;
+    const maxOccurrences =
+      rawCount && rawCount > 0 ? Math.max(1, rawCount - startIndex) : 365;
+
+    let effectiveEnd = windowEnd;
+    if (meeting.recurrence_end_date) {
+      const parsedEnd = new Date(meeting.recurrence_end_date);
+      if (!Number.isNaN(parsedEnd.getTime())) {
+        const recEnd = endOfDay(parsedEnd);
+        if (recEnd < effectiveEnd) effectiveEnd = recEnd;
+      }
+    }
+
+    const interval = Math.max(1, meeting.recurrence_interval ?? 1);
+    const weeklyDays = recurrenceType === "weekly" ? parseRecurrenceDays(meeting.recurrence_days) : [];
+
+    if (recurrenceType === "weekly" && weeklyDays.length > 0) {
+      const baseWeekSunday = startOfDay(addDays(baseDate, -baseDate.getDay()));
+      let generated = 0;
+      for (let weekStep = 0; generated < maxOccurrences; weekStep += interval) {
+        const weekStart = addDays(baseWeekSunday, weekStep * 7);
+        if (weekStart > effectiveEnd) break;
+        for (const weekday of weeklyDays) {
+          const dayDate = addDays(weekStart, weekday);
+          const occDate = makeOccurrenceDate(
+            baseDate,
+            dayDate.getFullYear(),
+            dayDate.getMonth(),
+            dayDate.getDate()
+          );
+          if (occDate < baseDate) continue;
+          if (occDate > effectiveEnd) {
+            generated = maxOccurrences;
+            break;
+          }
+          pushIfInRange(meeting, occDate, generated > 0);
+          generated += 1;
+          if (generated >= maxOccurrences) break;
+        }
+      }
+      continue;
+    }
+
+    for (let step = 0; step < maxOccurrences; step += 1) {
+      let occDate: Date;
+      if (recurrenceType === "daily") {
+        occDate = makeOccurrenceDate(
+          baseDate,
+          baseDate.getFullYear(),
+          baseDate.getMonth(),
+          baseDate.getDate() + step * interval
+        );
+      } else if (recurrenceType === "weekly") {
+        occDate = makeOccurrenceDate(
+          baseDate,
+          baseDate.getFullYear(),
+          baseDate.getMonth(),
+          baseDate.getDate() + step * 7 * interval
+        );
+      } else {
+        // Monthly: clamp day to the target month's last day while preserving hour/minute
+        const totalMonths = baseDate.getMonth() + step * interval;
+        const targetYear = baseDate.getFullYear() + Math.floor(totalMonths / 12);
+        const targetMonth = ((totalMonths % 12) + 12) % 12;
+        const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+        const targetDay = Math.min(baseDate.getDate(), daysInMonth);
+        occDate = makeOccurrenceDate(baseDate, targetYear, targetMonth, targetDay);
+      }
+
+      if (occDate > effectiveEnd) break;
+      pushIfInRange(meeting, occDate, step > 0);
+    }
+  }
+
+  return result;
+}

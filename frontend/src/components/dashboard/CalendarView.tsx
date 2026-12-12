@@ -20,6 +20,7 @@ import {
 import { MiniCalendar } from "@/components/dashboard/MiniCalendar";
 import {
   addDays,
+  expandMeetingsForDateRange,
   getInitials,
   getMeetingDate,
   isSameDay,
@@ -231,16 +232,25 @@ export function CalendarView({
 
   const markedDates = useMemo(() => {
     const keys = new Set<string>();
-    for (const m of filteredMeetings) {
+    const monthStart = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), -6);
+    const monthEnd = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 7);
+    const expanded = expandMeetingsForDateRange(filteredMeetings, monthStart, monthEnd);
+    for (const m of expanded) {
       const d = getMeetingDate(m);
       if (d) keys.add(toDateKey(d));
     }
     return keys;
-  }, [filteredMeetings]);
+  }, [filteredMeetings, selectedDate]);
 
   const eventsBySlot = useMemo(() => {
     const map = new Map<string, Meeting[]>();
-    for (const m of filteredMeetings) {
+    if (visibleDays.length === 0) return map;
+    const expanded = expandMeetingsForDateRange(
+      filteredMeetings,
+      visibleDays[0],
+      visibleDays[visibleDays.length - 1]
+    );
+    for (const m of expanded) {
       const d = getMeetingDate(m);
       if (!d) continue;
       const key = `${toDateKey(d)}|${d.getHours()}`;
@@ -252,7 +262,7 @@ export function CalendarView({
       }
     }
     return map;
-  }, [filteredMeetings]);
+  }, [filteredMeetings, visibleDays]);
 
   const handleRefresh = async () => {
     if (isRefreshing) return;

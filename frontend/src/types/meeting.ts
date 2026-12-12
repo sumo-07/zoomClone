@@ -7,6 +7,10 @@ export interface Meeting {
   description?: string | null;
   timezone_name?: string;
   recurrence?: string;
+  recurrence_type?: string;
+  recurrence_interval?: number;
+  recurrence_days?: Array<number | string> | null;
+  recurrence_end_date?: string | null;
   recurrence_count?: number;
   series_id?: string | null;
   invitees?: string | null;
