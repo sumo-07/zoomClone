@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import timezone
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel
@@ -23,6 +23,16 @@ class ChatHistoryOut(BaseModel):
     has_more: bool
 
 
+class ChatConversationOut(BaseModel):
+    meeting_code: str
+    meeting_title: str
+    meeting_status: str
+    participant_id: str | None = None
+    last_message: dict
+
+
+
+
 @router.get("/{code}/chat", response_model=ChatHistoryOut)
 def get_chat_history(
     code: str,
@@ -36,35 +46,46 @@ def get_chat_history(
     meeting = db.query(Meeting).filter(Meeting.meeting_code == code).first()
     if meeting is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Meeting not found")
-    if not x_participant_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
-
-    participant = (
-        db.query(Participant)
-        .filter(Participant.id == x_participant_id, Participant.meeting_id == meeting.id)
-        .first()
-    )
-    if participant is None or participant.is_removed:
+    participant = None
+    if x_participant_id:
+        participant = db.query(Participant).filter(
+            Participant.id == x_participant_id, Participant.meeting_id == meeting.id
+        ).first()
+    elif zoom_session:
+        participant = db.query(Participant).filter(
+            Participant.meeting_id == meeting.id,
+            Participant.user_id == identity[0].id,
+        ).order_by(Participant.joined_at.desc()).first()
+        if participant is None and meeting.host_id == identity[0].id:
+            participant = db.query(Participant).filter(
+                Participant.meeting_id == meeting.id, Participant.role == "host"
+            ).order_by(Participant.joined_at.desc()).first()
+    if participant is not None and participant.is_removed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Chat history is unavailable")
 
     active = (
-        participant.left_at is None
+        participant is not None
+        and participant.left_at is None
         and not participant.is_waiting
         and meeting.status != "ended"
     )
     authenticated_owner = bool(
-        zoom_session
-        and (meeting.host_id == identity[0].id or participant.user_id == identity[0].id)
+        zoom_session and (
+            meeting.host_id == identity[0].id
+            or (participant is not None and participant.user_id == identity[0].id)
+        )
     )
     if not active and not authenticated_owner:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Chat history is unavailable")
-
-    visible = or_(
-        ChatMessage.recipient_participant_id.is_(None),
-        ChatMessage.sender_participant_id == participant.id,
-        ChatMessage.recipient_participant_id == participant.id,
-    )
-    query = db.query(ChatMessage).filter(ChatMessage.meeting_id == meeting.id, visible)
+    query = db.query(ChatMessage).filter(ChatMessage.meeting_id == meeting.id)
+    if participant is not None:
+        query = query.filter(or_(
+            ChatMessage.recipient_participant_id.is_(None),
+            ChatMessage.sender_participant_id == participant.id,
+            ChatMessage.recipient_participant_id == participant.id,
+        ))
+    else:
+        query = query.filter(ChatMessage.recipient_participant_id.is_(None))
     rows = (
         query.order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
         .offset(offset)
@@ -82,3 +103,48 @@ def get_chat_history(
         offset=offset,
         has_more=has_more,
     )
+
+
+@router.get("/chat/conversations", response_model=list[ChatConversationOut])
+def list_chat_conversations(
+    zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
+    identity: tuple[User, str] = Depends(get_current_identity),
+    db: Session = Depends(get_db),
+) -> list[ChatConversationOut]:
+    if not zoom_session:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in to view meeting chat history")
+
+    participant_rows = db.query(Participant).filter(Participant.user_id == identity[0].id).all()
+    participant_by_meeting = {row.meeting_id: row for row in participant_rows}
+    meetings = db.query(Meeting).filter(
+        (Meeting.host_id == identity[0].id)
+        | (Meeting.id.in_(participant_by_meeting.keys() or ["__none__"]))
+    ).all()
+    conversations: list[ChatConversationOut] = []
+    for meeting in meetings:
+        participant = participant_by_meeting.get(meeting.id)
+        if participant is None and meeting.host_id == identity[0].id:
+            participant = db.query(Participant).filter(
+                Participant.meeting_id == meeting.id, Participant.role == "host"
+            ).order_by(Participant.joined_at.desc()).first()
+        query = db.query(ChatMessage).filter(ChatMessage.meeting_id == meeting.id)
+        if participant is not None:
+            query = query.filter(or_(
+                ChatMessage.recipient_participant_id.is_(None),
+                ChatMessage.sender_participant_id == participant.id,
+                ChatMessage.recipient_participant_id == participant.id,
+            ))
+        else:
+            query = query.filter(ChatMessage.recipient_participant_id.is_(None))
+        last_message = query.order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).first()
+        if last_message is None:
+            continue
+        conversations.append(ChatConversationOut(
+            meeting_code=meeting.meeting_code,
+            meeting_title=meeting.title,
+            meeting_status=meeting.status,
+            participant_id=participant.id if participant else None,
+            last_message=serialize_message(last_message),
+        ))
+    conversations.sort(key=lambda item: item.last_message.get("created_at", ""), reverse=True)
+    return conversations

@@ -68,8 +68,6 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
             conn.exec_driver_sql(
                 "ALTER TABLE participants ADD COLUMN allow_multi_pin BOOLEAN NOT NULL DEFAULT 0"
             )
-
-
 def get_db() -> Generator[Session, None, None]:
     """Yield a database session per request and close it cleanly."""
     db = SessionLocal()

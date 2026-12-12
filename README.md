@@ -16,6 +16,10 @@ A fullstack Zoom Web App clone featuring real peer-to-peer WebRTC video/audio ca
 - **Pre-Join Screen:** Live camera preview, display name input, and mic/camera toggles before entering any instant, scheduled, or invite-link meeting.
 - **Real WebRTC Calls:** Browser-to-browser audio/video mesh with screen sharing (`getDisplayMedia` + `replaceTrack`), muted/camera-off indicators, and automatic WebSocket reconnection.
 - **Host Controls:** Toggle a participant's microphone or camera, Mute All, Remove participants, and End Meeting for all, backed by `X-Participant-Id` host verification.
+- **Meeting Chat:** Live group and private messages, paginated history, a dashboard conversation view, safe inline formatting, and host chat permissions.
+- **Meeting Reactions:** Temporary animated emoji reactions sent over the meeting WebSocket; reactions are not stored.
+- **Meeting Settings:** Per-meeting waiting room, meeting lock, and attendee permissions for unmuting, starting video, chatting, and renaming. Settings are persisted and enforced by the backend.
+- **Media Device Selection:** Switch the active microphone or camera from the meeting controls.
 - **Lifecycle & Auto-End:** Scheduled meetings can be joined early (host starting sets status to `live`), leaving sets `left_at`, and empty rooms auto-end after a 45-second grace period.
 - **Data isolation:** Alex Morgan's default identity shares the seeded meetings. Account users see meetings they own; guests joining by invite do not gain dashboard access.
 - **Authentication:** PBKDF2 password hashing, normalized unique emails, account sessions, and default-user continuation.
@@ -25,12 +29,18 @@ A fullstack Zoom Web App clone featuring real peer-to-peer WebRTC video/audio ca
 - `users`: Shared default host (`Alex Morgan`) seeded automatically and account users; `password_hash` is nullable for the default account.
 - `meetings`: Digits-only `meeting_code` (formatted as `XXX XXX XXXX` in the UI), `title`, `description`, `host_id`, `status` (`scheduled` | `live` | `ended`), `is_instant`, nullable `scheduled_at` (indexed) and `duration_minutes`, `created_at`, `ended_at`.
 - `participants`: Indexed `meeting_id`, `user_id` (nullable for guests), `display_name`, `role` (`host` | `participant`), `is_muted`, `is_video_on`, `is_removed`, `joined_at`, `left_at`.
+- `chat_messages`: Meeting-scoped group/private messages with a sender-name snapshot, optional participant recipient, and UTC creation time. Reactions are ephemeral and are not stored.
+- `chat_attachments`: Reserved metadata model; file upload and download are not enabled.
 
 ```mermaid
 erDiagram
     users ||--o{ meetings : owns
     meetings ||--o{ participants : contains
     meetings ||--o{ participant_reports : receives
+    meetings ||--o{ chat_messages : contains
+    participants o|--o{ chat_messages : sends
+    participants o|--o{ chat_messages : receives
+    chat_messages ||--o{ chat_attachments : includes
     users {
         string id PK
         string name
@@ -53,6 +63,23 @@ erDiagram
         string user_id FK "nullable for guests"
         string display_name
         string role
+    }
+    chat_messages {
+        string id PK
+        string meeting_id FK
+        string sender_participant_id FK "nullable for system messages"
+        string recipient_participant_id FK "nullable for group messages"
+        string sender_name "snapshot"
+        text body
+        datetime created_at
+    }
+    chat_attachments {
+        string id PK
+        string message_id FK
+        string filename
+        string content_type
+        integer size_bytes
+        string storage_path
     }
     participant_reports {
         string id PK

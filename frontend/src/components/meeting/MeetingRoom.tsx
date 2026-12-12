@@ -41,6 +41,9 @@ export function MeetingRoom({
   const [chatMessages, setChatMessages] = useState<MeetingChatMessage[]>([]);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [chatLoadError, setChatLoadError] = useState<string | null>(null);
+  const [chatPermission, setChatPermission] = useState<NonNullable<Meeting["chat_permission"]>>(
+    meeting.chat_permission ?? "everyone_publicly_and_privately",
+  );
   const [chatHistoryOffset, setChatHistoryOffset] = useState(0);
   const [hasMoreChatHistory, setHasMoreChatHistory] = useState(false);
   const [isLoadingOlderChat, setIsLoadingOlderChat] = useState(false);
@@ -114,6 +117,10 @@ export function MeetingRoom({
     }));
   }, []);
 
+  const handleChatSettingsUpdated = useCallback((permission: NonNullable<Meeting["chat_permission"]>) => {
+    setChatPermission(permission);
+  }, []);
+
   const handleForceMute = useCallback(() => {
     media.setMutedState(true);
   }, [media]);
@@ -180,6 +187,7 @@ export function MeetingRoom({
     onChatError: handleChatError,
     onReaction: handleReaction,
     onMeetingSettingsUpdated: handleMeetingSettingsUpdated,
+    onChatSettingsUpdated: handleChatSettingsUpdated,
   });
 
   useEffect(() => () => {
@@ -219,7 +227,7 @@ export function MeetingRoom({
     const channelId = `zoom-meeting-chat-${crypto.randomUUID()}`;
     const channel = new BroadcastChannel(channelId);
     chatPopoutChannelRef.current = channel;
-    channel.onmessage = (event: MessageEvent<{ type?: string; body?: string; recipientId?: string | null }>) => {
+    channel.onmessage = (event: MessageEvent<{ type?: string; body?: string; recipientId?: string | null; permission?: NonNullable<Meeting["chat_permission"]> }>) => {
       if (event.data?.type === "ready") {
         channel.postMessage({ type: "state", payload: {
           meetingTitle: meeting.title,
@@ -230,6 +238,8 @@ export function MeetingRoom({
           localParticipantName: localParticipant.name,
           isConnected,
           canChat: isLocalHost || meetingSettings.participantsCanChat,
+          isHost: isLocalHost,
+          chatPermission,
           loadError: chatLoadError,
         } });
       } else if (event.data?.type === "send" && typeof event.data.body === "string") {
@@ -243,6 +253,8 @@ export function MeetingRoom({
         }).catch((error: unknown) => {
           setChatLoadError(error instanceof Error ? error.message : "Unable to load meeting chat.");
         });
+      } else if (event.data?.type === "chat-settings" && event.data.permission) {
+        void handleChatPermissionChange(event.data.permission);
       } else if (event.data?.type === "popout-close") {
         channel.close();
         chatPopoutChannelRef.current = null;
@@ -360,9 +372,11 @@ export function MeetingRoom({
       localParticipantName: localParticipant.name,
       isConnected,
       canChat: isLocalHost || meetingSettings.participantsCanChat,
+      isHost: isLocalHost,
+      chatPermission,
       loadError: chatLoadError,
     } });
-  }, [meeting.title, meeting.code, chatMessages, chatParticipantsDependency, localParticipant.id, localParticipant.name, isConnected, isLocalHost, meetingSettings.participantsCanChat, chatLoadError]);
+  }, [meeting.title, meeting.code, chatMessages, chatParticipantsDependency, localParticipant.id, localParticipant.name, isConnected, isLocalHost, meetingSettings.participantsCanChat, chatPermission, chatLoadError]);
 
   const handleToggleMic = async () => {
     if (!isLocalHost && media.isMuted && !meetingSettings.participantsCanUnmute) return;
@@ -431,6 +445,16 @@ export function MeetingRoom({
       if (action === "set_waiting_room" && !enabled) await refreshWaitingParticipants();
     } catch (error) {
       setChatLoadError(error instanceof Error ? error.message : "Unable to update meeting settings.");
+    }
+  };
+
+  const handleChatPermissionChange = async (permission: NonNullable<Meeting["chat_permission"]>) => {
+    try {
+      await updateControls(meeting.code, localParticipant.id, { action: "set_chat_permission", chat_permission: permission });
+      setChatPermission(permission);
+      setChatLoadError(null);
+    } catch (reason) {
+      setChatLoadError(reason instanceof Error ? reason.message : "Unable to update chat settings.");
     }
   };
 
@@ -757,6 +781,9 @@ export function MeetingRoom({
             initialRecipientId={chatTargetForOpen}
             isConnected={isConnected}
             canChat={isLocalHost || meetingSettings.participantsCanChat}
+            isHost={isLocalHost}
+            chatPermission={chatPermission}
+            onChangeChatPermission={(permission) => void handleChatPermissionChange(permission)}
             loadError={chatLoadError}
             onSendMessage={(body, recipientId) => {
               setChatLoadError(null);

@@ -14,6 +14,7 @@ export interface Meeting {
   restart_expires_at?: string | null;
   can_restart?: boolean;
   waiting_room?: boolean;
+  chat_permission?: "no_one" | "host_only" | "everyone_publicly" | "everyone_publicly_and_privately";
   is_locked?: boolean;
   participants_can_unmute?: boolean;
   participants_can_start_video?: boolean;
@@ -72,6 +73,14 @@ export interface ChatHistoryResponse {
   limit: number;
   offset: number;
   has_more: boolean;
+}
+
+export interface ChatConversation {
+  meeting_code: string;
+  meeting_title: string;
+  meeting_status: string;
+  participant_id: string | null;
+  last_message: MeetingChatMessage;
 }
 
 export interface MeetingReaction {
@@ -136,7 +145,8 @@ export type ControlAction =
   | "allow_multi_pin"
   | "set_waiting_room"
   | "set_meeting_lock"
-  | "set_participant_permission";
+  | "set_participant_permission"
+  | "set_chat_permission";
 
 export type ParticipantPermission = "unmute_self" | "start_video" | "chat" | "rename_self";
 
@@ -148,6 +158,7 @@ export interface ControlPayload {
   display_name?: string;
   enabled?: boolean;
   permission_key?: ParticipantPermission;
+  chat_permission?: "no_one" | "host_only" | "everyone_publicly" | "everyone_publicly_and_privately";
 }
 
 export type WSMessageType =
@@ -191,7 +202,7 @@ export interface WSMessage {
   is_video_on?: boolean;
   message?: MeetingChatMessage | string;
   code?: string;
-  chat_permission?: string;
+  chat_permission?: "no_one" | "host_only" | "everyone_publicly" | "everyone_publicly_and_privately";
   updated_by_name?: string;
   emoji?: string;
   sender_name?: string;

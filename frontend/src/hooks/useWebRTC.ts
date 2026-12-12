@@ -32,6 +32,7 @@ export interface UseWebRTCOptions {
   onChatError?: (code: string, message: string) => void;
   onReaction?: (reaction: MeetingReaction) => void;
   onMeetingSettingsUpdated?: (settings: Partial<Meeting>) => void;
+  onChatSettingsUpdated?: (permission: NonNullable<Meeting["chat_permission"]>) => void;
 }
 
 export interface UseWebRTCReturn {
@@ -89,6 +90,7 @@ export function useWebRTC({
   onChatError,
   onReaction,
   onMeetingSettingsUpdated,
+  onChatSettingsUpdated,
 }: UseWebRTCOptions): UseWebRTCReturn {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
@@ -110,8 +112,8 @@ export function useWebRTC({
   const reconnectAttemptRef = useRef(0);
 
   // Keep latest callbacks in refs so WS listeners never go stale
-  const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated });
-  callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated };
+  const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated });
+  callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated };
 
   const syncLocalTracksToRoom = useCallback(async (room: Room, stream: MediaStream | null) => {
     if (!stream || room.state !== ConnectionState.Connected) return;
@@ -535,6 +537,10 @@ export function useWebRTC({
               participants_can_chat: msg.participants_can_chat,
               participants_can_rename_self: msg.participants_can_rename_self,
             });
+            break;
+          }
+          case "chat-settings-updated": {
+            if (msg.chat_permission) callbacksRef.current.onChatSettingsUpdated?.(msg.chat_permission);
             break;
           }
           case "peers": {

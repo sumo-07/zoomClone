@@ -5,6 +5,7 @@ import type {
   JoinMeetingResponse,
   Meeting,
   ChatHistoryResponse,
+  ChatConversation,
   MeetingStatus,
   Participant,
   WaitingRoomStatus,
@@ -41,6 +42,7 @@ interface RawMeeting {
   restart_expires_at?: string | null;
   can_restart?: boolean;
   waiting_room?: boolean;
+  chat_permission?: "no_one" | "host_only" | "everyone_publicly" | "everyone_publicly_and_privately";
   is_locked?: boolean;
   participants_can_unmute?: boolean;
   participants_can_start_video?: boolean;
@@ -102,6 +104,7 @@ function normalizeMeeting(raw: RawMeeting): Meeting {
     restart_expires_at: raw.restart_expires_at ?? null,
     can_restart: raw.can_restart,
     waiting_room: raw.waiting_room,
+    chat_permission: raw.chat_permission,
     is_locked: raw.is_locked,
     participants_can_unmute: raw.participants_can_unmute,
     participants_can_start_video: raw.participants_can_start_video,
@@ -244,14 +247,18 @@ export function signOut(): Promise<{ ok: boolean }> {
 
 export function getMeetingChatHistory(
   code: string,
-  participantId: string,
+  participantId?: string,
   limit = 50,
   offset = 0,
 ): Promise<ChatHistoryResponse> {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return request<ChatHistoryResponse>(`/api/meetings/${encodeURIComponent(code)}/chat?${query}`, {
-    headers: { "X-Participant-Id": participantId },
+    headers: participantId ? { "X-Participant-Id": participantId } : undefined,
   });
+}
+
+export function listChatConversations(): Promise<ChatConversation[]> {
+  return request<ChatConversation[]>("/api/meetings/chat/conversations");
 }
 
 export async function listMeetings(): Promise<Meeting[]> {

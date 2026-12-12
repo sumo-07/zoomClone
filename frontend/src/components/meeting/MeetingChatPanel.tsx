@@ -2,7 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChatMessageBody } from "./ChatMessageBody";
-import { ChatIcon, CloseIcon, PaperclipIcon, PopOutIcon } from "@/components/Icons";
+import { ChatIcon, CloseIcon, MoreDotsIcon, PaperclipIcon, PopOutIcon } from "@/components/Icons";
 import type { MeetingChatMessage, Participant } from "@/types/meeting";
 import styles from "./MeetingChatPanel.module.css";
 
@@ -18,6 +18,9 @@ interface MeetingChatPanelProps {
   initialRecipientId?: string | null;
   isConnected: boolean;
   canChat?: boolean;
+  isHost?: boolean;
+  chatPermission?: "no_one" | "host_only" | "everyone_publicly" | "everyone_publicly_and_privately";
+  onChangeChatPermission?: (permission: "no_one" | "host_only" | "everyone_publicly" | "everyone_publicly_and_privately") => void;
   loadError: string | null;
   onSendMessage: (body: string, recipientId: string | null) => void;
   onRetryHistory: () => void;
@@ -44,6 +47,9 @@ export function MeetingChatPanel({
   initialRecipientId,
   isConnected,
   canChat = true,
+  isHost = false,
+  chatPermission = "everyone_publicly_and_privately",
+  onChangeChatPermission,
   loadError,
   onSendMessage,
   onRetryHistory,
@@ -59,23 +65,34 @@ export function MeetingChatPanel({
   const [formatOpen, setFormatOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [chatSettingsOpen, setChatSettingsOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [newMessagesBelow, setNewMessagesBelow] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [attachmentNotice, setAttachmentNotice] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const wasNearBottom = useRef(true);
 
   const activeParticipants = useMemo(
-    () => participants.filter((participant) => participant.id && participant.id !== localParticipantId && !participant.is_waiting),
-    [participants, localParticipantId],
+    () => participants.filter((participant) => participant.id && participant.id !== localParticipantId && !participant.is_waiting)
+      .filter((participant) => isHost || chatPermission === "everyone_publicly_and_privately" || (chatPermission === "host_only" && participant.is_host)),
+    [participants, localParticipantId, isHost, chatPermission],
   );
   const selectedRecipient = activeParticipants.find((participant) => participant.id === selectedRecipientId);
+  const chatIsAllowed = canChat && (isHost || chatPermission !== "no_one");
 
   useEffect(() => {
     if (initialRecipientId) setSelectedRecipientId(initialRecipientId);
   }, [initialRecipientId]);
+
+  useEffect(() => {
+    if (chatPermission === "host_only" && !isHost) {
+      const host = activeParticipants.find((participant) => participant.is_host);
+      if (host) setSelectedRecipientId(host.id);
+    } else if (chatPermission === "everyone_publicly" && selectedRecipientId) {
+      setSelectedRecipientId(null);
+    }
+  }, [activeParticipants, chatPermission, isHost, selectedRecipientId]);
 
   useEffect(() => {
     if (selectedRecipientId && !activeParticipants.some((participant) => participant.id === selectedRecipientId)) {
@@ -138,7 +155,7 @@ export function MeetingChatPanel({
 
   const submit = () => {
     const body = draft.trim();
-    if (!body || !isConnected || !canChat) return;
+    if (!body || !isConnected || !chatIsAllowed) return;
     onSendMessage(body, selectedRecipientId);
     setDraft("");
     setEmojiOpen(false);
@@ -162,6 +179,18 @@ export function MeetingChatPanel({
       <header className={styles.header}>
         <span className={styles.headerIcon} aria-hidden="true"><ChatIcon size={18} /></span>
         <h2 className={styles.title}>{meetingTitle}</h2>
+        {isHost && onChangeChatPermission && <div className={styles.chatSettingsWrap}>
+          <button type="button" className={styles.headerButton} aria-label="Chat settings" title="Chat settings" aria-expanded={chatSettingsOpen} onClick={() => setChatSettingsOpen((open) => !open)}><MoreDotsIcon size={18} /></button>
+          {chatSettingsOpen && <div className={styles.chatSettingsMenu} role="menu" aria-label="Chat settings">
+            <strong>Who can chat?</strong>
+            {([
+              ["no_one", "No one"],
+              ["host_only", "Host only"],
+              ["everyone_publicly", "Everyone publicly"],
+              ["everyone_publicly_and_privately", "Everyone publicly and privately"],
+            ] as const).map(([permission, label]) => <button type="button" role="menuitemradio" aria-checked={chatPermission === permission} key={permission} onClick={() => { onChangeChatPermission(permission); setChatSettingsOpen(false); }}>{chatPermission === permission ? "✓ " : "　"}{label}</button>)}
+          </div>}
+        </div>}
         {onPopOut && !isPopOut && (
           <button type="button" className={styles.headerButton} onClick={onPopOut} aria-label="Pop out meeting chat" title="Pop out">
             <PopOutIcon size={17} />
@@ -217,7 +246,6 @@ export function MeetingChatPanel({
       )}
 
       {notice && <div className={styles.transientNotice} role="status">{notice}<button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice">×</button></div>}
-      {attachmentNotice && <div className={styles.transientNotice} role="status">File sharing will be available in a later update.<button type="button" onClick={() => setAttachmentNotice(false)} aria-label="Dismiss notice">×</button></div>}
 
       <footer className={styles.composerArea}>
         <div className={styles.recipientRow}>
@@ -245,7 +273,7 @@ export function MeetingChatPanel({
           </div>
         </div>
         <p className={styles.visibilityNotice}>
-          {!canChat
+          {!chatIsAllowed
             ? "The host has disabled participant chat."
             : selectedRecipient
             ? `Only you and ${selectedRecipient.name} can see this message.`
@@ -263,10 +291,10 @@ export function MeetingChatPanel({
               submit();
             }
           }}
-          placeholder={!canChat ? "Chat is disabled by the host" : isConnected ? "Type message here…" : "Reconnecting to meeting…"}
+          placeholder={!chatIsAllowed ? "Chat is disabled by the host" : isConnected ? "Type message here…" : "Reconnecting to meeting…"}
           aria-label="Type a meeting chat message"
           maxLength={2000}
-          disabled={!isConnected || !canChat}
+          disabled={!isConnected || !chatIsAllowed}
           rows={2}
         />
 
@@ -283,7 +311,7 @@ export function MeetingChatPanel({
                 </div>
               )}
             </div>
-            <button type="button" className={styles.toolButton} aria-label="Attach files" title="Attach files" onClick={() => setAttachmentNotice(true)}>
+            <button type="button" className={styles.toolButton} aria-label="Attach files" title="Attach files" onClick={() => setNotice("File sharing is not enabled.")}>
               <PaperclipIcon size={17} />
             </button>
             <div className={styles.toolWrap}>
@@ -304,7 +332,7 @@ export function MeetingChatPanel({
               )}
             </div>
           </div>
-          <button type="button" className={styles.sendButton} onClick={submit} disabled={!draft.trim() || !isConnected || !canChat} aria-label="Send message" title="Send message">
+          <button type="button" className={styles.sendButton} onClick={submit} disabled={!draft.trim() || !isConnected || !chatIsAllowed} aria-label="Send message" title="Send message">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5 22 12 3 3.5l1.7 7.1L15 12l-10.3 1.4L3 20.5Z" fill="currentColor" /></svg>
           </button>
         </div>

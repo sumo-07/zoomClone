@@ -60,6 +60,12 @@
   outline: none;
 }
 
+.chatSettingsWrap { position: relative; flex: 0 0 auto; }
+.chatSettingsMenu { position: absolute; top: 36px; right: 0; z-index: 3; display: flex; width: min(280px, calc(100vw - 24px)); flex-direction: column; gap: 2px; padding: 8px; border: 1px solid #44464a; border-radius: 10px; background: #2a2b2e; box-shadow: 0 10px 26px rgb(0 0 0 / 35%); }
+.chatSettingsMenu strong { padding: 6px 8px; color: #bfc1c5; font-size: 12px; }
+.chatSettingsMenu button { min-height: 34px; padding: 6px 8px; border-radius: 6px; color: #f2f3f4; font-size: 13px; text-align: left; }
+.chatSettingsMenu button:hover,.chatSettingsMenu button:focus-visible { background: #414347; outline: none; }
+
 .groupNotice {
   flex: 0 0 auto;
   margin: 0;
@@ -88,6 +94,7 @@
   justify-content: flex-end;
   gap: 14px;
 }
+
 
 .emptyState {
   margin: auto;

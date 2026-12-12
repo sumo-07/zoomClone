@@ -433,7 +433,7 @@ export function ControlBar({
         </div>
 
         <div
-          className={`${styles.splitControl} ${isScreenSharing ? styles.splitControlSharing : ""}`}
+          className={`${styles.splitControl} ${styles.shareControl} ${isScreenSharing ? styles.splitControlSharing : ""}`}
         >
           <button
             type="button"
@@ -550,6 +550,18 @@ export function ControlBar({
 
           {openPopover === "more" && (
             <div className={`${styles.popover} ${styles.moreMenu}`} role="menu" aria-label="More options">
+              <button
+                type="button"
+                role="menuitem"
+                className={`${styles.popoverItem} ${styles.mobileShareOnly}`}
+                onClick={() => {
+                  onToggleScreenShare();
+                  setOpenPopover(null);
+                }}
+              >
+                <span className={styles.moreMenuItemLeft}><ShareScreenIcon size={14} /><span>{isScreenSharing ? "Stop Share" : "Share Screen"}</span></span>
+              </button>
+
               <button
                 type="button"
                 role="menuitem"

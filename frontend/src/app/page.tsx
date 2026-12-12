@@ -16,11 +16,11 @@ import {
   type MeetingListTab,
 } from "@/components/dashboard/MeetingList";
 import { MeetingDetailsModal } from "@/components/dashboard/MeetingDetailsModal";
+import { MeetingChatHistory } from "@/components/dashboard/MeetingChatHistory";
 import { WelcomeScreen } from "@/components/dashboard/WelcomeScreen";
 import { Navbar } from "@/components/dashboard/Navbar";
 import { type RailSection, SideRail } from "@/components/dashboard/SideRail";
 import {
-  ChatIcon,
   ContactsIcon,
   MoreAppsIcon,
   NotesIcon,
@@ -373,15 +373,7 @@ export default function DashboardPage() {
             )}
 
             {activeSection === "chat" && (
-              <div className={styles.placeholderCard}>
-                <span className={styles.placeholderIcon}>
-                  <ChatIcon size={28} />
-                </span>
-                <h1 className={styles.placeholderTitle}>Team Chat</h1>
-                <p className={styles.placeholderText}>
-                  Direct messages, channels, and shared meeting threads will appear here.
-                </p>
-              </div>
+              <MeetingChatHistory />
             )}
 
             {activeSection === "calendar" && (

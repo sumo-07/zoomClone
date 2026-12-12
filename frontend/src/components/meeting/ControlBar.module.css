@@ -270,6 +270,8 @@
   width: 228px;
 }
 
+.mobileShareOnly { display: none; }
+
 .moreMenuItemLeft {
   display: inline-flex;
   align-items: center;
@@ -766,6 +768,8 @@
 }
 
 @media (max-width: 360px) {
+  .shareControl { display: none; }
+  .mobileShareOnly { display: flex; }
   .leftGroup,
   .centerGroup {
     gap: 1px;

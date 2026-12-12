@@ -14,6 +14,8 @@ interface PopoutState {
   localParticipantName: string;
   isConnected: boolean;
   canChat: boolean;
+  isHost: boolean;
+  chatPermission: "no_one" | "host_only" | "everyone_publicly" | "everyone_publicly_and_privately";
   loadError: string | null;
 }
 
@@ -55,6 +57,9 @@ export function MeetingChatPopout() {
         localParticipantName={snapshot.localParticipantName}
         isConnected={snapshot.isConnected}
         canChat={snapshot.canChat}
+        isHost={snapshot.isHost}
+        chatPermission={snapshot.chatPermission}
+        onChangeChatPermission={(permission) => channelRef.current?.postMessage({ type: "chat-settings", permission })}
         loadError={snapshot.loadError}
         onSendMessage={send}
         onRetryHistory={() => channelRef.current?.postMessage({ type: "retry-history" })}
