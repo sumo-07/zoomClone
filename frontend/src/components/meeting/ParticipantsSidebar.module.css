@@ -1,0 +1,246 @@
+.sidebar {
+  width: 398px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 48px;
+  padding-bottom: 52px;
+  background-color: #1d1e20;
+  border-left: 1px solid #313235;
+  color: #f7f9fa;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 46px;
+  padding: 0 20px;
+  border-bottom: 1px solid #313235;
+  flex-shrink: 0;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f7f9fa;
+}
+
+.closeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--text-on-dark-muted);
+}
+
+.closeBtn:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-on-dark);
+}
+
+.list {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-2) 0;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 20px;
+  transition: background-color var(--transition-fast);
+}
+
+.row:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.userInfo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background-color: #2f2f2f;
+  color: #f7f9fa;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.name {
+  font-size: 14px;
+  font-weight: 500;
+  color: #f7f9fa;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nameSuffix {
+  color: rgba(247, 249, 250, 0.65);
+  font-weight: 400;
+}
+
+.rowRight {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.quickMuteBtn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background-color: transparent;
+  color: #7ab8ff;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity var(--transition-fast), background-color var(--transition-fast);
+}
+
+.row:hover .quickMuteBtn,
+.quickMuteBtn:focus-visible {
+  opacity: 1;
+}
+
+.quickMuteBtn:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.statusIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text-on-dark-muted);
+}
+
+.statusMuted {
+  color: var(--status-danger);
+}
+
+.moreWrap {
+  position: relative;
+}
+
+.moreBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text-on-dark-muted);
+}
+
+.moreBtn:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: var(--text-on-dark);
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: 28px;
+  z-index: 30;
+  min-width: 150px;
+  padding: 4px;
+  background-color: #2D2D2D;
+  border: 1px solid var(--border-dark);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-on-dark);
+  text-align: left;
+}
+
+.menuItem:hover {
+  background-color: var(--zoom-blue);
+  color: #FFFFFF;
+}
+
+.menuItemDanger {
+  color: #FCA5A5;
+}
+
+.menuItemDanger:hover {
+  background-color: var(--status-danger);
+  color: #FFFFFF;
+}
+
+.footer {
+  height: 50px;
+  padding: 0 20px;
+  background-color: #1d1e20;
+  border-top: 1px solid #313235;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.footerPillBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 6px 24px;
+  border-radius: 20px;
+  background-color: #2a2b2d;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast);
+}
+
+.footerPillBtn:hover {
+  background-color: #36373a;
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    position: fixed;
+    top: 48px;
+    right: 0;
+    bottom: 68px;
+    z-index: 50;
+    width: 100%;
+    max-width: 398px;
+  }
+}

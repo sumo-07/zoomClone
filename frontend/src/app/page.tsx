@@ -1,0 +1,379 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ActionTiles } from "@/components/dashboard/ActionTiles";
+import { CalendarView } from "@/components/dashboard/CalendarView";
+import { ClockWidget } from "@/components/dashboard/ClockWidget";
+import {
+  JoinMeetingModal,
+  ScheduleConfirmationModal,
+  ScheduleMeetingModal,
+  SettingsModal,
+} from "@/components/dashboard/DashboardModals";
+import {
+  MeetingList,
+  type MeetingListTab,
+} from "@/components/dashboard/MeetingList";
+import { MeetingDetailsModal } from "@/components/dashboard/MeetingDetailsModal";
+import { Navbar } from "@/components/dashboard/Navbar";
+import { type RailSection, SideRail } from "@/components/dashboard/SideRail";
+import {
+  ChatIcon,
+  ContactsIcon,
+  MoreAppsIcon,
+  NotesIcon,
+  RecordingsIcon,
+  SparklesIcon,
+} from "@/components/Icons";
+import { createMeeting, deleteMeeting as deleteMeetingApi, listMeetings } from "@/lib/api";
+import type { Meeting } from "@/types/meeting";
+import styles from "./page.module.css";
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const [activeSection, setActiveSection] = useState<RailSection>("home");
+  const [meetingTab, setMeetingTab] = useState<MeetingListTab>("upcoming");
+  const [activeQuickPill, setActiveQuickPill] = useState<
+    "recordings" | "summaries" | "notes" | null
+  >(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isCreating, setIsCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [showJoinModal, setShowJoinModal] = useState(false);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [scheduledConfirmation, setScheduledConfirmation] = useState<Meeting | null>(null);
+  const [scheduleInitialDate, setScheduleInitialDate] = useState<Date | null>(null);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+
+  const fetchMeetings = useCallback(async () => {
+    try {
+      setError(null);
+      const data = await listMeetings();
+      setMeetings(data);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load meetings from server."
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const removeMeeting = async (meeting: Meeting) => {
+    const hostToken = typeof window === "undefined"
+      ? null
+      : sessionStorage.getItem(`zoom_host_token_${meeting.code}`);
+    if (!hostToken) {
+      throw new Error("Host access is required to remove this meeting. Reopen the browser session that created it.");
+    }
+    await deleteMeetingApi(meeting.code, hostToken);
+    setMeetings((current) => current.filter((item) => item.code !== meeting.code));
+    setSelectedMeeting(null);
+    void fetchMeetings();
+  };
+
+  useEffect(() => {
+    fetchMeetings();
+  }, [fetchMeetings]);
+
+  const navigateToMeeting = (code: string, name?: string) => {
+    if (!code || code === "undefined") {
+      setError("Invalid meeting code.");
+      return;
+    }
+    const params = new URLSearchParams();
+    if (name) params.set("name", name);
+    const query = params.toString() ? `?${params.toString()}` : "";
+    router.push(`/meeting/${encodeURIComponent(code)}${query}`);
+  };
+
+  const startMeetingAsHost = (code: string) => {
+    if (typeof window !== "undefined" && code) {
+      sessionStorage.setItem(`zoom_host_intent_${code}`, "1");
+    }
+    navigateToMeeting(code, "Alex Morgan");
+  };
+
+  const handleNewMeeting = async (usePmi?: boolean) => {
+    if (isCreating) return;
+    setIsCreating(true);
+    setError(null);
+    try {
+      const meeting = await createMeeting({
+        title: usePmi
+          ? "Alex Morgan's Personal Meeting Room"
+          : "Alex Morgan's Zoom Meeting",
+        host_name: "Alex Morgan",
+        is_instant: true,
+      });
+      if (!meeting.code) {
+        throw new Error("Server did not return a meeting code.");
+      }
+      if (typeof window !== "undefined" && meeting.host_token) {
+        sessionStorage.setItem(`zoom_host_token_${meeting.code}`, meeting.host_token);
+      }
+      navigateToMeeting(meeting.code, "Alex Morgan");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start meeting.");
+      setIsCreating(false);
+    }
+  };
+
+  const filteredMeetings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return meetings;
+    return meetings.filter((m) => {
+      const titleMatch = m.title.toLowerCase().includes(q);
+      const hostMatch = (m.host_name ?? "Alex Morgan").toLowerCase().includes(q);
+      const codeMatch = m.code.replace(/\s+/g, "").toLowerCase().includes(q.replace(/\s+/g, ""));
+      return titleMatch || hostMatch || codeMatch;
+    });
+  }, [meetings, searchQuery]);
+
+  const upcomingMeetings = useMemo(
+    () =>
+      filteredMeetings.filter(
+        (m) => m.status === "scheduled" || m.status === "active"
+      ),
+    [filteredMeetings]
+  );
+
+  const recentMeetings = useMemo(
+    () => filteredMeetings.filter((m) => m.status === "ended"),
+    [filteredMeetings]
+  );
+
+  return (
+    <div className={styles.page}>
+      <Navbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        meetings={meetings}
+        onJoinOrStart={startMeetingAsHost}
+        onNavigateBack={() => setActiveSection("home")}
+        onNavigateForward={() => setActiveSection("calendar")}
+        onHistoryClick={() => {
+          setActiveSection("home");
+          setMeetingTab("recent");
+        }}
+        onOpenSettings={() => setShowSettingsModal(true)}
+      />
+
+      <div className={styles.shell}>
+        <SideRail
+          activeSection={activeSection}
+          onSelectSection={setActiveSection}
+          onOpenSettings={() => setShowSettingsModal(true)}
+        />
+
+        <main className={styles.canvasArea}>
+          <div
+            className={`${styles.canvas} ${activeSection === "calendar" ? styles.canvasCalendar : ""}`}
+          >
+            {error && (
+              <div className={styles.errorBanner} role="alert">
+                <span>{error}</span>
+                <button
+                  type="button"
+                  className="btn btnSecondary"
+                  onClick={fetchMeetings}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {activeSection === "home" && (
+              <div className={styles.homeStack}>
+                <ClockWidget />
+
+                <ActionTiles
+                  onNewMeeting={handleNewMeeting}
+                  onJoinMeeting={() => setShowJoinModal(true)}
+                  onScheduleMeeting={() => {
+                    setActiveSection("calendar");
+                    setScheduleInitialDate(null);
+                    setShowScheduleModal(true);
+                  }}
+                  onShareScreen={() => setShowJoinModal(true)}
+                  isCreating={isCreating}
+                />
+
+                <div className={styles.quickPills} aria-label="Quick access">
+                  <button
+                    type="button"
+                    className={`${styles.quickPill} ${activeQuickPill === "recordings" ? styles.quickPillActive : ""}`}
+                    onClick={() => {
+                      setActiveQuickPill("recordings");
+                      setMeetingTab("recent");
+                    }}
+                  >
+                    <span className={`${styles.pillCircle} ${styles.pillRose}`}>
+                      <RecordingsIcon size={15} />
+                    </span>
+                    <span className={styles.pillLabel}>Recordings</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`${styles.quickPill} ${activeQuickPill === "summaries" ? styles.quickPillActive : ""}`}
+                    onClick={() => {
+                      setActiveQuickPill("summaries");
+                      setMeetingTab("upcoming");
+                    }}
+                  >
+                    <span className={`${styles.pillCircle} ${styles.pillIndigo}`}>
+                      <SparklesIcon size={15} />
+                    </span>
+                    <span className={styles.pillLabel}>Summaries</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`${styles.quickPill} ${activeQuickPill === "notes" ? styles.quickPillActive : ""}`}
+                    onClick={() => {
+                      setActiveQuickPill("notes");
+                      setMeetingTab((prev) =>
+                        prev === "recent" ? "upcoming" : "recent"
+                      );
+                    }}
+                  >
+                    <span className={`${styles.pillCircle} ${styles.pillSky}`}>
+                      <NotesIcon size={15} />
+                    </span>
+                    <span className={styles.pillLabel}>My Notes</span>
+                  </button>
+                </div>
+
+                <MeetingList
+                  activeTab={meetingTab}
+                  onTabChange={setMeetingTab}
+                  upcomingMeetings={upcomingMeetings}
+                  recentMeetings={recentMeetings}
+                  isLoading={isLoading}
+                  searchQuery={searchQuery}
+                  onJoinOrStart={startMeetingAsHost}
+                  onSelectMeeting={setSelectedMeeting}
+                  onScheduleClick={() => {
+                    setScheduleInitialDate(null);
+                    setShowScheduleModal(true);
+                  }}
+                  onRefresh={fetchMeetings}
+                />
+              </div>
+            )}
+
+            {activeSection === "chat" && (
+              <div className={styles.placeholderCard}>
+                <span className={styles.placeholderIcon}>
+                  <ChatIcon size={28} />
+                </span>
+                <h1 className={styles.placeholderTitle}>Team Chat</h1>
+                <p className={styles.placeholderText}>
+                  Direct messages, channels, and shared meeting threads will appear here.
+                </p>
+              </div>
+            )}
+
+            {activeSection === "calendar" && (
+              <CalendarView
+                meetings={filteredMeetings}
+                isLoading={isLoading}
+                onRefresh={fetchMeetings}
+                onSelectMeeting={setSelectedMeeting}
+                onScheduleClick={(initialDate) => {
+                  setScheduleInitialDate(initialDate ?? null);
+                  setShowScheduleModal(true);
+                }}
+              />
+            )}
+
+            {activeSection === "contacts" && (
+              <div className={styles.placeholderCard}>
+                <span className={styles.placeholderIcon}>
+                  <ContactsIcon size={28} />
+                </span>
+                <h1 className={styles.placeholderTitle}>Contacts</h1>
+                <p className={styles.placeholderText}>
+                  Your team directory and external contacts will appear here.
+                </p>
+              </div>
+            )}
+
+            {activeSection === "more" && (
+              <div className={styles.placeholderCard}>
+                <span className={styles.placeholderIcon}>
+                  <MoreAppsIcon size={28} />
+                </span>
+                <h1 className={styles.placeholderTitle}>More Apps</h1>
+                <p className={styles.placeholderText}>
+                  Explore Zoom Workplace apps, whiteboard, and integrations.
+                </p>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {showJoinModal && (
+        <JoinMeetingModal
+          onClose={() => setShowJoinModal(false)}
+          onJoin={(code, name) => {
+            setShowJoinModal(false);
+            navigateToMeeting(code, name);
+          }}
+        />
+      )}
+
+      {showScheduleModal && (
+        <ScheduleMeetingModal
+          initialDate={scheduleInitialDate}
+          onClose={() => {
+            setShowScheduleModal(false);
+            setScheduleInitialDate(null);
+          }}
+          onScheduled={(meeting) => {
+            setShowScheduleModal(false);
+            setScheduleInitialDate(null);
+            if (typeof window !== "undefined" && meeting.host_token) {
+              sessionStorage.setItem(`zoom_host_token_${meeting.code}`, meeting.host_token);
+            }
+            setMeetings((prev) => [meeting, ...prev]);
+            void fetchMeetings();
+            setScheduledConfirmation(meeting);
+          }}
+        />
+      )}
+
+      {scheduledConfirmation && (
+        <ScheduleConfirmationModal
+          meeting={scheduledConfirmation}
+          onClose={() => setScheduledConfirmation(null)}
+        />
+      )}
+
+      {selectedMeeting && (
+        <MeetingDetailsModal
+          meeting={selectedMeeting}
+          onClose={() => setSelectedMeeting(null)}
+          onStart={(code) => {
+            setSelectedMeeting(null);
+            startMeetingAsHost(code);
+          }}
+          onDelete={removeMeeting}
+        />
+      )}
+
+      {showSettingsModal && (
+        <SettingsModal onClose={() => setShowSettingsModal(false)} />
+      )}
+    </div>
+  );
+}

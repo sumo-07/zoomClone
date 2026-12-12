@@ -1,0 +1,264 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export interface UseMediaStreamOptions {
+  initialMuted?: boolean;
+  initialCameraOff?: boolean;
+  autoStart?: boolean;
+}
+
+export interface UseMediaStreamReturn {
+  stream: MediaStream | null;
+  cameraStream: MediaStream | null;
+  isMuted: boolean;
+  isCameraOff: boolean;
+  isScreenSharing: boolean;
+  isLoading: boolean;
+  permissionError: string | null;
+  hasAudioTrack: boolean;
+  hasVideoTrack: boolean;
+  toggleMic: () => boolean;
+  toggleCamera: () => boolean;
+  setMutedState: (muted: boolean) => void;
+  startScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => Promise<boolean>;
+  stopScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => void;
+  stopAllTracks: () => void;
+  retryMedia: () => Promise<boolean>;
+}
+
+export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStreamReturn {
+  const {
+    initialMuted = false,
+    initialCameraOff = false,
+    autoStart = true,
+  } = options;
+
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [isMuted, setIsMuted] = useState(initialMuted);
+  const [isCameraOff, setIsCameraOff] = useState(initialCameraOff);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [isLoading, setIsLoading] = useState(autoStart);
+  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const [hasAudioTrack, setHasAudioTrack] = useState(false);
+  const [hasVideoTrack, setHasVideoTrack] = useState(false);
+
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const isMutedRef = useRef(initialMuted);
+  const isCameraOffRef = useRef(initialCameraOff);
+  const onScreenEndedCbRef = useRef<((track: MediaStreamTrack | null) => void) | undefined>(undefined);
+
+  const stopAllTracks = useCallback(() => {
+    cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    cameraStreamRef.current = null;
+    screenStreamRef.current = null;
+    setStream(null);
+    setIsScreenSharing(false);
+  }, []);
+
+  const requestMedia = useCallback(async (isCancelled?: () => boolean): Promise<boolean> => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      if (!isCancelled?.()) {
+        setPermissionError("Camera and microphone are not supported in this browser.");
+        setIsLoading(false);
+      }
+      return false;
+    }
+
+    setIsLoading(true);
+    setPermissionError(null);
+
+    try {
+      let media: MediaStream;
+      try {
+        media = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        });
+      } catch {
+        // Fallback to audio-only if camera is unavailable or denied
+        media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+
+      if (isCancelled?.()) {
+        media.getTracks().forEach((t) => t.stop());
+        return false;
+      }
+
+      cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+
+      const audioTracks = media.getAudioTracks();
+      const videoTracks = media.getVideoTracks();
+
+      audioTracks.forEach((t) => {
+        t.enabled = !isMutedRef.current;
+      });
+      videoTracks.forEach((t) => {
+        t.enabled = !isCameraOffRef.current;
+      });
+
+      cameraStreamRef.current = media;
+      setHasAudioTrack(audioTracks.length > 0);
+      setHasVideoTrack(videoTracks.length > 0);
+      if (videoTracks.length === 0) {
+        isCameraOffRef.current = true;
+        setIsCameraOff(true);
+      }
+      setStream(media);
+      return true;
+    } catch (err) {
+      if (!isCancelled?.()) {
+        const name = err instanceof DOMException ? err.name : "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          setPermissionError("Camera/microphone permission denied. You can still join without media.");
+        } else {
+          setPermissionError("Could not access camera or microphone.");
+        }
+        isMutedRef.current = true;
+        isCameraOffRef.current = true;
+        setIsMuted(true);
+        setIsCameraOff(true);
+      }
+      return false;
+    } finally {
+      if (!isCancelled?.()) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  const retryMedia = useCallback(async (): Promise<boolean> => {
+    return requestMedia();
+  }, [requestMedia]);
+
+  useEffect(() => {
+    if (!autoStart) {
+      setIsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    void requestMedia(() => cancelled);
+
+    return () => {
+      cancelled = true;
+      cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+      cameraStreamRef.current = null;
+      screenStreamRef.current = null;
+    };
+  }, [autoStart, requestMedia]);
+
+  const setMutedState = useCallback((muted: boolean) => {
+    isMutedRef.current = muted;
+    setIsMuted(muted);
+    cameraStreamRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = !muted;
+    });
+  }, []);
+
+  const toggleMic = useCallback((): boolean => {
+    const nextMuted = !isMutedRef.current;
+    setMutedState(nextMuted);
+    return nextMuted;
+  }, [setMutedState]);
+
+  const toggleCamera = useCallback((): boolean => {
+    const nextOff = !isCameraOffRef.current;
+    isCameraOffRef.current = nextOff;
+    setIsCameraOff(nextOff);
+    cameraStreamRef.current?.getVideoTracks().forEach((t) => {
+      t.enabled = !nextOff;
+    });
+    return nextOff;
+  }, []);
+
+  const stopScreenShare = useCallback(
+    (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => {
+      const screen = screenStreamRef.current;
+      if (screen) {
+        screen.getTracks().forEach((t) => {
+          t.onended = null;
+          t.stop();
+        });
+        screenStreamRef.current = null;
+      }
+
+      const camVideoTrack = cameraStreamRef.current?.getVideoTracks()[0] ?? null;
+      if (camVideoTrack) {
+        camVideoTrack.enabled = !isCameraOffRef.current;
+      }
+
+      const callback = onTrackReplaced ?? onScreenEndedCbRef.current;
+      callback?.(camVideoTrack);
+      onScreenEndedCbRef.current = undefined;
+
+      setIsScreenSharing(false);
+      setStream(cameraStreamRef.current);
+    },
+    []
+  );
+
+  const startScreenShare = useCallback(
+    async (onTrackReplaced?: (track: MediaStreamTrack | null) => void): Promise<boolean> => {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) {
+        return false;
+      }
+
+      try {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: false,
+        });
+        const screenTrack = displayStream.getVideoTracks()[0];
+        if (!screenTrack) {
+          displayStream.getTracks().forEach((t) => t.stop());
+          return false;
+        }
+
+        screenStreamRef.current = displayStream;
+        onScreenEndedCbRef.current = onTrackReplaced;
+
+        // Build a combined preview stream using existing audio + screen video
+        const combined = new MediaStream();
+        cameraStreamRef.current?.getAudioTracks().forEach((t) => combined.addTrack(t));
+        combined.addTrack(screenTrack);
+
+        onTrackReplaced?.(screenTrack);
+        setIsScreenSharing(true);
+        setStream(combined);
+
+        screenTrack.onended = () => {
+          stopScreenShare(onTrackReplaced);
+        };
+
+        return true;
+      } catch {
+        // User cancelled screen picker or permission denied
+        return false;
+      }
+    },
+    [stopScreenShare]
+  );
+
+  return {
+    stream,
+    cameraStream: cameraStreamRef.current,
+    isMuted,
+    isCameraOff,
+    isScreenSharing,
+    isLoading,
+    permissionError,
+    hasAudioTrack,
+    hasVideoTrack,
+    toggleMic,
+    toggleCamera,
+    setMutedState,
+    startScreenShare,
+    stopScreenShare,
+    stopAllTracks,
+    retryMedia,
+  };
+}

@@ -1,0 +1,330 @@
+.topBar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  height: 48px;
+  padding: 0 var(--space-3);
+  background-color: rgba(0, 0, 0, 0.7);
+  color: var(--text-on-dark);
+  transform: translateY(0);
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  backdrop-filter: blur(8px);
+}
+
+.topBarHidden {
+  transform: translateY(-48px);
+  pointer-events: none;
+}
+
+.left {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.infoBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-on-dark);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color var(--transition-fast);
+}
+
+.infoBtn:hover,
+.infoBtnActive {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.titleText {
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(245, 247, 250, 0.85);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.durationText {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-on-dark-muted);
+  padding: 0 6px;
+}
+
+.infoPopover {
+  position: absolute;
+  top: 40px;
+  left: 0;
+  z-index: 60;
+  width: 300px;
+  padding: var(--space-4);
+  background-color: #1f1f1f;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.popoverTitle {
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.3;
+}
+
+.popoverRows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popoverRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 12px;
+}
+
+.popoverLabel {
+  color: var(--text-on-dark-muted);
+}
+
+.popoverValue {
+  color: var(--text-on-dark);
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.popoverValueMono {
+  font-family: var(--font-mono);
+  color: var(--text-on-dark);
+  font-weight: 600;
+}
+
+.copyInviteBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 34px;
+  border-radius: 8px;
+  background-color: var(--zoom-blue);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color var(--transition-fast);
+}
+
+.copyInviteBtn:hover {
+  background-color: var(--zoom-blue-hover);
+}
+
+.center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.reconnectBanner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  background-color: var(--status-warning-bg);
+  color: #fcd34d;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.reconnectDot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background-color: var(--status-warning);
+}
+
+.right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shieldWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.shieldBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background-color: rgba(35, 197, 94, 0.16);
+  color: var(--status-success);
+  flex-shrink: 0;
+  transition: background-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.shieldBtn:hover,
+.shieldBtnActive {
+  background-color: rgba(35, 197, 94, 0.26);
+}
+
+.shieldPopover {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 60;
+  width: 248px;
+  padding: 12px 14px;
+  background-color: #1f1f1f;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shieldPopoverHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shieldPopoverIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--status-success);
+  flex-shrink: 0;
+}
+
+.shieldPopoverTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.shieldPopoverDesc {
+  font-size: 12px;
+  color: var(--text-on-dark-muted);
+  line-height: 1.4;
+}
+
+.viewWrap {
+  position: relative;
+}
+
+.viewBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #f7f9fa;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color var(--transition-fast);
+}
+
+.viewBtn:hover,
+.viewBtnActive {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.viewMenu {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 60;
+  width: 244px;
+  padding: 6px;
+  background-color: #1f1f1f;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.viewMenuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background-color: transparent;
+  color: #f7f9fa;
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+  transition: background-color var(--transition-fast);
+}
+
+.viewMenuItem:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.viewMenuItemLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.viewMenuCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: #f7f9fa;
+  flex-shrink: 0;
+}
+
+.viewMenuDivider {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+@media (max-width: 640px) {
+  .titleText,
+  .durationText {
+    display: none;
+  }
+}

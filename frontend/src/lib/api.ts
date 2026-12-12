@@ -1,0 +1,277 @@
+import type {
+  ControlPayload,
+  CreateMeetingRequest,
+  JoinMeetingRequest,
+  JoinMeetingResponse,
+  Meeting,
+  MeetingStatus,
+  Participant,
+} from "@/types/meeting";
+
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:8000";
+
+interface RawMeeting {
+  id: string;
+  code?: string;
+  meeting_code?: string;
+  title: string;
+  description?: string | null;
+  timezone_name?: string;
+  recurrence?: string;
+  recurrence_count?: number;
+  series_id?: string | null;
+  invitees?: string | null;
+  passcode?: string | null;
+  waiting_room?: boolean;
+  host_video?: boolean;
+  participant_video?: boolean;
+  audio_type?: string;
+  join_before_host_minutes?: number;
+  mute_on_entry?: boolean;
+  record_locally?: boolean;
+  requires_passcode?: boolean;
+  host_name?: string;
+  scheduled_at?: string | null;
+  duration_minutes?: number | null;
+  status: string;
+  created_at?: string;
+  ended_at?: string | null;
+  participant_count?: number;
+  host_token?: string | null;
+}
+
+export interface RawParticipant {
+  id?: string;
+  participant_id?: string;
+  meeting_code?: string;
+  meeting_id?: string;
+  name?: string;
+  display_name?: string;
+  is_host?: boolean;
+  role?: string;
+  is_muted?: boolean;
+  is_camera_off?: boolean;
+  is_video_on?: boolean;
+  is_screen_sharing?: boolean;
+  joined_at?: string;
+}
+
+function normalizeStatus(status: string): MeetingStatus {
+  if (status === "live" || status === "active") return "active";
+  if (status === "ended") return "ended";
+  return "scheduled";
+}
+
+function normalizeMeeting(raw: RawMeeting): Meeting {
+  return {
+    id: raw.id,
+    code: raw.code ?? raw.meeting_code ?? "",
+    title: raw.title,
+    description: raw.description ?? null,
+    timezone_name: raw.timezone_name,
+    recurrence: raw.recurrence,
+    recurrence_count: raw.recurrence_count,
+    series_id: raw.series_id ?? null,
+    invitees: raw.invitees ?? null,
+    passcode: raw.passcode ?? null,
+    waiting_room: raw.waiting_room,
+    host_video: raw.host_video,
+    participant_video: raw.participant_video,
+    audio_type: raw.audio_type,
+    join_before_host_minutes: raw.join_before_host_minutes,
+    mute_on_entry: raw.mute_on_entry,
+    record_locally: raw.record_locally,
+    requires_passcode: raw.requires_passcode,
+    host_name: raw.host_name,
+    scheduled_at: raw.scheduled_at ?? null,
+    duration_minutes: raw.duration_minutes ?? undefined,
+    status: normalizeStatus(raw.status),
+    created_at: raw.created_at,
+    ended_at: raw.ended_at ?? null,
+    participant_count: raw.participant_count,
+    ...(raw.host_token ? { host_token: raw.host_token } : {}),
+  };
+}
+
+export function normalizeParticipant(
+  raw: RawParticipant | Record<string, unknown>
+): Participant {
+  const r = raw as RawParticipant;
+  const role = r.role ?? "participant";
+  return {
+    id: String(r.id ?? r.participant_id ?? ""),
+    meeting_code: r.meeting_code,
+    name: r.name ?? r.display_name ?? "Guest",
+    is_host: r.is_host !== undefined ? Boolean(r.is_host) : role === "host",
+    is_muted: Boolean(r.is_muted),
+    is_camera_off:
+      r.is_camera_off !== undefined
+        ? Boolean(r.is_camera_off)
+        : r.is_video_on !== undefined
+          ? !r.is_video_on
+          : false,
+    is_screen_sharing: Boolean(r.is_screen_sharing),
+    joined_at: r.joined_at,
+  };
+}
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const url = `${API_BASE_URL}${path}`;
+  const headers = new Headers(init?.headers);
+  if (init?.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const res = await fetch(url, {
+    ...init,
+    headers,
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const data = await res.json();
+      if (typeof data?.detail === "string") {
+        message = data.detail;
+      } else if (typeof data?.message === "string") {
+        message = data.message;
+      }
+    } catch {
+      // Fallback to HTTP status message if body is not JSON
+    }
+    throw new ApiError(message, res.status);
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  return res.json() as Promise<T>;
+}
+
+export function checkHealth(): Promise<{ status: string }> {
+  return request<{ status: string }>("/api/health");
+}
+
+export async function listMeetings(): Promise<Meeting[]> {
+  const data = await request<
+    | RawMeeting[]
+    | { meetings?: RawMeeting[]; upcoming?: RawMeeting[]; recent?: RawMeeting[] }
+  >("/api/meetings");
+  if (Array.isArray(data)) {
+    return data.map(normalizeMeeting);
+  }
+  if (Array.isArray(data.meetings)) {
+    return data.meetings.map(normalizeMeeting);
+  }
+  return [...(data.upcoming ?? []), ...(data.recent ?? [])].map(normalizeMeeting);
+}
+
+export async function createMeeting(payload: CreateMeetingRequest): Promise<Meeting> {
+  const data = await request<RawMeeting>("/api/meetings", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return normalizeMeeting(data);
+}
+
+export async function getMeeting(code: string): Promise<Meeting> {
+  const data = await request<RawMeeting | { meeting: RawMeeting }>(
+    `/api/meetings/${encodeURIComponent(code)}`
+  );
+  const raw = "meeting" in data && data.meeting ? data.meeting : (data as RawMeeting);
+  return normalizeMeeting(raw);
+}
+
+export function deleteMeeting(code: string, hostToken: string): Promise<void> {
+  return request<void>(`/api/meetings/${encodeURIComponent(code)}`, {
+    method: "DELETE",
+    headers: { "X-Host-Token": hostToken },
+  });
+}
+
+export async function joinMeeting(
+  code: string,
+  payload: JoinMeetingRequest
+): Promise<JoinMeetingResponse> {
+  const data = await request<{
+    meeting: RawMeeting;
+    participant?: RawParticipant;
+    participant_id?: string;
+    role?: string;
+    participants?: RawParticipant[];
+    livekit_url?: string | null;
+    livekit_token?: string | null;
+  }>(`/api/meetings/${encodeURIComponent(code)}/join`, {
+    method: "POST",
+    body: JSON.stringify({
+      display_name: payload.name,
+      is_host: payload.is_host ?? false,
+      ...(payload.host_token ? { host_token: payload.host_token } : {}),
+      ...(payload.passcode ? { passcode: payload.passcode } : {}),
+      is_muted: payload.is_muted ?? false,
+      is_video_on: !(payload.is_camera_off ?? false),
+    }),
+  });
+
+  const meeting = normalizeMeeting(data.meeting);
+  const participants = (data.participants ?? []).map(normalizeParticipant);
+  const participant = data.participant
+    ? normalizeParticipant(data.participant)
+    : participants.find((p) => p.id === data.participant_id) ??
+      normalizeParticipant({
+        id: data.participant_id ?? "",
+        name: payload.name,
+        role: data.role ?? "participant",
+        is_muted: payload.is_muted ?? false,
+        is_camera_off: payload.is_camera_off ?? false,
+      });
+
+  return {
+    meeting,
+    participant,
+    participants,
+    livekit_url: data.livekit_url ?? null,
+    livekit_token: data.livekit_token ?? null,
+  };
+}
+
+export function leaveMeeting(code: string, participantId: string): Promise<void> {
+  return request<void>(`/api/meetings/${encodeURIComponent(code)}/leave`, {
+    method: "POST",
+    headers: {
+      "X-Participant-Id": participantId,
+    },
+    body: JSON.stringify({ participant_id: participantId }),
+  });
+}
+
+export function updateControls(
+  code: string,
+  participantId: string,
+  payload: ControlPayload
+): Promise<void> {
+  return request<void>(`/api/meetings/${encodeURIComponent(code)}/controls`, {
+    method: "PATCH",
+    headers: {
+      "X-Participant-Id": participantId,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function endMeeting(code: string, participantId: string): Promise<void> {
+  return updateControls(code, participantId, { action: "end" });
+}

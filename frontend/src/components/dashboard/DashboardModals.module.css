@@ -1,0 +1,154 @@
+.row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.descriptionInput {
+  height: auto;
+  min-height: 78px;
+  padding: var(--space-2) var(--space-3);
+  resize: vertical;
+}
+
+.optionalLabel {
+  margin-left: var(--space-1);
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.scheduleDialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(88dvh, 900px);
+  display: flex;
+  flex-direction: column;
+}
+
+.confirmationDialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.confirmationTitle {
+  margin-bottom: 4px;
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.confirmationRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-light);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.confirmationRow strong {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.scheduleBody {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.helperText {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.generatedId {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-page);
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.advancedSection {
+  padding: 12px 0;
+  border-top: 1px solid var(--border-light);
+}
+
+.advancedSection summary {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.advancedGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.checkRow input {
+  accent-color: var(--zoom-blue);
+}
+
+@media (max-width: 600px) {
+  .advancedGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.settingsTabs {
+  display: flex;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--border-light);
+  padding-bottom: var(--space-3);
+}
+
+.settingsTab {
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.settingsTabActive {
+  background-color: var(--zoom-blue-tint);
+  color: var(--zoom-blue);
+}
+
+.settingsNote {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.settingsItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-page);
+  font-size: 13px;
+}
+
+.settingsValue {
+  font-weight: 600;
+  color: var(--text-primary);
+}

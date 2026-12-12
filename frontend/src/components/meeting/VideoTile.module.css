@@ -1,0 +1,191 @@
+.tile {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 160px;
+  background-color: #1a1a1a;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow var(--transition-fast);
+}
+
+.tileCompact {
+  width: 207px;
+  min-width: 207px;
+  height: 117px;
+  min-height: 117px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.tileCompact:hover {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+
+.tileHighlight {
+  box-shadow: inset 0 0 0 2px #48dd5d;
+}
+
+.tileActiveSpeaker {
+  box-shadow: inset 0 0 0 2px #48dd5d;
+}
+
+.tilePinned {
+  box-shadow: inset 0 0 0 2px #0e71eb;
+}
+
+.tileActions {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+
+.tile:hover .tileActions,
+.tile:focus-within .tileActions {
+  opacity: 1;
+}
+
+.tileAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  background-color: rgba(24, 24, 24, 0.84);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.tileCompact .tileActions {
+  top: 4px;
+  right: 4px;
+}
+
+.tileCompact .tileAction {
+  width: 27px;
+  height: 27px;
+}
+
+.tileAction:hover,
+.tileActionActive {
+  background-color: #0e71eb;
+}
+
+.video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.videoMirrored {
+  transform: scaleX(-1);
+}
+
+.videoContain {
+  object-fit: contain;
+  background-color: #0d0d0d;
+}
+
+.avatarWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 80px;
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, #2d8cff 0%, #0e71eb 100%);
+  color: #ffffff;
+  font-size: 30px;
+  font-weight: 700;
+  user-select: none;
+}
+
+.avatarCompact {
+  width: 44px;
+  height: 44px;
+  font-size: 16px;
+}
+
+.namePill {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+  padding: 4px 8px;
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.56);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.namePillCompact {
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.micOffIcon {
+  color: #e02828;
+  flex-shrink: 0;
+}
+
+.nameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hostTag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: rgba(45, 140, 255, 0.22);
+  color: #7ab8ff;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+
+.sharingTag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background-color: rgba(35, 197, 94, 0.22);
+  color: #6ee7b7;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+@media (hover: none) {
+  .tileActions {
+    opacity: 1;
+  }
+}

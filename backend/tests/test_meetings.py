@@ -1,0 +1,387 @@
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.core import database
+from app.core.config import settings
+from app.main import app
+from app.services import meeting_service
+from app.services.ws_manager import ws_manager
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    """Provide a TestClient backed by an isolated temporary SQLite database."""
+    db_file = tmp_path / "test_zoom.db"
+    test_engine = create_engine(
+        f"sqlite:///{db_file}", connect_args={"check_same_thread": False}
+    )
+    TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+    monkeypatch.setattr(database, "engine", test_engine)
+    monkeypatch.setattr(database, "SessionLocal", TestSessionLocal)
+    ws_manager.rooms.clear()
+    meeting_service._auto_end_timers.clear()
+
+    def override_get_db():
+        db = TestSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[database.get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+
+    for task in list(meeting_service._auto_end_timers.values()):
+        task.cancel()
+    meeting_service._auto_end_timers.clear()
+    ws_manager.rooms.clear()
+    app.dependency_overrides.clear()
+    test_engine.dispose()
+
+
+def test_health_check(client: TestClient):
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok"}
+
+
+def test_seeded_meetings(client: TestClient):
+    res = client.get("/api/meetings")
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["upcoming"]) == 3
+    assert len(data["recent"]) == 2
+    assert all(m["status"] == "scheduled" for m in data["upcoming"])
+    assert all(m["status"] == "ended" for m in data["recent"])
+    for m in data["upcoming"] + data["recent"]:
+        assert len(m["meeting_code"]) == 10
+        assert m["meeting_code"].isdigit()
+
+
+def test_create_instant_and_scheduled_meetings(client: TestClient):
+    instant = client.post("/api/meetings", json={"title": "Quick Sync", "is_instant": True})
+    assert instant.status_code == 201
+    instant_data = instant.json()
+    assert instant_data["status"] == "live"
+    assert instant_data["is_instant"] is True
+    assert len(instant_data["meeting_code"]) == 10
+    assert instant_data["meeting_code"].isdigit()
+
+    scheduled = client.post(
+        "/api/meetings",
+        json={"title": "Planning", "is_instant": False, "duration_minutes": 45},
+    )
+    assert scheduled.status_code == 201
+    sched_data = scheduled.json()
+    assert sched_data["status"] == "scheduled"
+    assert sched_data["is_instant"] is False
+    assert len(sched_data["meeting_code"]) == 10
+    assert sched_data["meeting_code"].isdigit()
+
+
+def test_join_validation_and_host_starts_scheduled_meeting(client: TestClient):
+    missing = client.post("/api/meetings/0000000000/join", json={"display_name": "Guest"})
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "Meeting not found or ended"}
+
+    meetings = client.get("/api/meetings").json()
+    ended_code = meetings["recent"][0]["meeting_code"]
+    ended = client.post(f"/api/meetings/{ended_code}/join", json={"display_name": "Guest"})
+    assert ended.status_code == 410
+    assert ended.json() == {"detail": "Meeting not found or ended"}
+
+    sched_code = meetings["upcoming"][0]["meeting_code"]
+    joined = client.post(
+        f"/api/meetings/{sched_code}/join",
+        json={"display_name": "Alex Morgan", "is_host": True},
+    )
+    assert joined.status_code == 200
+    body = joined.json()
+    assert body["role"] == "host"
+    assert body["meeting"]["status"] == "live"
+    assert len(body["participants"]) == 1
+
+
+def test_host_mute_specific_participant_and_no_force_unmute(client: TestClient):
+    code = client.post("/api/meetings", json={"title": "Room", "is_instant": True}).json()[
+        "meeting_code"
+    ]
+    host_id = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Host", "is_host": True}
+    ).json()["participant_id"]
+    guest_id = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Guest", "is_host": False, "is_muted": False},
+    ).json()["participant_id"]
+
+    res = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "toggle_mute", "target_participant_id": guest_id},
+    )
+    assert res.status_code == 200
+    assert res.json()["participant"]["is_muted"] is True
+
+    # Calling toggle_mute on another participant again keeps is_muted=True (no force-unmute)
+    res2 = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "toggle_mute", "target_participant_id": guest_id},
+    )
+    assert res2.status_code == 200
+    assert res2.json()["participant"]["is_muted"] is True
+
+
+def test_non_host_forbidden_controls_and_self_controls(client: TestClient):
+    code = client.post("/api/meetings", json={"title": "Room", "is_instant": True}).json()[
+        "meeting_code"
+    ]
+    host_id = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Host", "is_host": True}
+    ).json()["participant_id"]
+    guest_id = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Guest", "is_host": False}
+    ).json()["participant_id"]
+
+    for payload in [
+        {"action": "toggle_mute", "target_participant_id": host_id},
+        {"action": "mute_all"},
+        {"action": "remove", "target_participant_id": host_id},
+        {"action": "end"},
+        {"action": "ask_unmute", "target_participant_id": host_id},
+    ]:
+        res = client.patch(
+            f"/api/meetings/{code}/controls",
+            headers={"X-Participant-Id": guest_id},
+            json=payload,
+        )
+        assert res.status_code == 403
+
+    # Self toggle_mute and toggle_video succeed for non-host
+    mute_self = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": guest_id},
+        json={"action": "toggle_mute"},
+    )
+    assert mute_self.status_code == 200
+    assert mute_self.json()["participant"]["is_muted"] is True
+
+    video_self = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": guest_id},
+        json={"action": "toggle_video"},
+    )
+    assert video_self.status_code == 200
+    assert video_self.json()["participant"]["is_video_on"] is False
+
+
+def test_missing_participant_returns_404(client: TestClient):
+    code = client.post("/api/meetings", json={"title": "Room", "is_instant": True}).json()[
+        "meeting_code"
+    ]
+    no_header = client.patch(
+        f"/api/meetings/{code}/controls", json={"action": "toggle_mute"}
+    )
+    assert no_header.status_code == 404
+
+    unknown = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": "nonexistent-id"},
+        json={"action": "toggle_mute"},
+    )
+    assert unknown.status_code == 404
+
+
+def test_mute_all_and_remove_and_end(client: TestClient):
+    code = client.post("/api/meetings", json={"title": "Room", "is_instant": True}).json()[
+        "meeting_code"
+    ]
+    host_id = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Host", "is_host": True}
+    ).json()["participant_id"]
+    g1 = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "G1", "is_muted": False}
+    ).json()["participant_id"]
+    g2 = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "G2", "is_muted": False}
+    ).json()["participant_id"]
+
+    mute_all = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "mute_all"},
+    )
+    assert mute_all.status_code == 200
+    assert mute_all.json()["muted_count"] == 2
+
+    detail = client.get(f"/api/meetings/{code}").json()
+    by_id = {p["id"]: p for p in detail["participants"]}
+    assert by_id[host_id]["is_muted"] is False
+    assert by_id[g1]["is_muted"] is True
+    assert by_id[g2]["is_muted"] is True
+
+    removed = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "remove", "target_participant_id": g1},
+    )
+    assert removed.status_code == 200
+    detail_after_remove = client.get(f"/api/meetings/{code}").json()
+    assert [p["id"] for p in detail_after_remove["participants"]] == [host_id, g2]
+
+    ended = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host_id},
+        json={"action": "end"},
+    )
+    assert ended.status_code == 200
+    assert client.get(f"/api/meetings/{code}").json()["meeting"]["status"] == "ended"
+
+
+def test_leave_and_auto_end_grace_timer(client: TestClient, monkeypatch):
+    monkeypatch.setattr(settings, "AUTO_END_GRACE_SECONDS", 0.05)
+
+    code = client.post("/api/meetings", json={"title": "Grace Room", "is_instant": True}).json()[
+        "meeting_code"
+    ]
+    host_id = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Host", "is_host": True}
+    ).json()["participant_id"]
+
+    leave_res = client.post(
+        f"/api/meetings/{code}/leave", headers={"X-Participant-Id": host_id}
+    )
+    assert leave_res.status_code == 200
+    assert client.get(f"/api/meetings/{code}").json()["participants"] == []
+
+    # Wait briefly for the 0.05s grace timer to fire inside the ASGI event loop
+    time.sleep(0.15)
+    assert client.get(f"/api/meetings/{code}").json()["meeting"]["status"] == "ended"
+
+
+def test_websocket_signaling_and_disconnect(client: TestClient):
+    code = client.post("/api/meetings", json={"title": "WS Room", "is_instant": True}).json()[
+        "meeting_code"
+    ]
+    p1 = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Peer 1", "is_host": True}
+    ).json()["participant_id"]
+    p2 = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Peer 2"}
+    ).json()["participant_id"]
+
+    with client.websocket_connect(f"/ws/meetings/{code}?participant_id={p1}") as ws1:
+        assert ws1.receive_json() == {"type": "peers", "peers": []}
+
+        with client.websocket_connect(f"/ws/meetings/{code}?participant_id={p2}") as ws2:
+            assert ws2.receive_json() == {"type": "peers", "peers": [p1]}
+            joined_msg = ws1.receive_json()
+            assert joined_msg["type"] == "peer-joined"
+            assert joined_msg["participant_id"] == p2
+
+            ws1.send_json({"type": "offer", "target_id": p2, "sdp": "fake-sdp"})
+            routed = ws2.receive_json()
+            assert routed == {
+                "type": "offer",
+                "target_id": p2,
+                "sdp": "fake-sdp",
+                "from_id": p1,
+            }
+
+        # ws2 disconnected without /leave -> ws1 should receive peer-left
+        left_msg = ws1.receive_json()
+        assert left_msg == {"type": "peer-left", "participant_id": p2}
+
+
+def test_join_returns_livekit_token_when_configured(client: TestClient, monkeypatch):
+    import jwt
+
+    test_url = "wss://example.livekit.cloud"
+    test_key = "APIexampleKey123456"
+    test_secret = "super-secret-livekit-key-at-least-32-bytes"
+    monkeypatch.setattr(settings, "LIVEKIT_URL", test_url)
+    monkeypatch.setattr(settings, "LIVEKIT_API_KEY", test_key)
+    monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", test_secret)
+
+    code = client.post("/api/meetings", json={"title": "LiveKit Room", "is_instant": True}).json()[
+        "meeting_code"
+    ]
+    res = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Alice Host", "is_host": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["livekit_url"] == test_url
+    assert isinstance(body["livekit_token"], str)
+    assert len(body["livekit_token"].split(".")) == 3
+
+    claims = jwt.decode(body["livekit_token"], test_secret, algorithms=["HS256"])
+    assert claims["iss"] == test_key
+    assert claims["sub"] == body["participant_id"]
+    assert claims["name"] == "Alice Host"
+    assert claims["video"]["roomJoin"] is True
+    assert claims["video"]["room"] == code
+    assert claims["video"]["roomAdmin"] is True
+
+
+def test_create_meeting_returns_host_token_and_grants_host_role(client: TestClient):
+    created = client.post("/api/meetings", json={"title": "Token Room", "is_instant": True})
+    assert created.status_code == 201
+    created_data = created.json()
+    code = created_data["meeting_code"]
+    host_token = created_data.get("host_token")
+    assert isinstance(host_token, str) and len(host_token) >= 20
+    assert "host_secret" not in created_data
+
+    # GET endpoints must never expose host_secret or host_token
+    listed = client.get("/api/meetings").json()
+    for m in listed["upcoming"] + listed["recent"]:
+        assert "host_secret" not in m
+        assert "host_token" not in m
+    detail = client.get(f"/api/meetings/{code}").json()
+    assert "host_secret" not in detail["meeting"]
+    assert "host_token" not in detail["meeting"]
+
+    # Joining with valid host_token grants host role even without is_host=True
+    joined = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Creator", "host_token": host_token},
+    )
+    assert joined.status_code == 200
+    assert joined.json()["role"] == "host"
+
+
+def test_second_user_claiming_is_host_without_valid_token_is_downgraded(client: TestClient):
+    created = client.post("/api/meetings", json={"title": "Protected Room", "is_instant": True}).json()
+    code = created["meeting_code"]
+    host_token = created["host_token"]
+
+    first = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Real Host", "host_token": host_token},
+    )
+    assert first.status_code == 200
+    assert first.json()["role"] == "host"
+
+    # Second user spoofs is_host=True without a valid host_token -> downgraded to participant
+    spoofed = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Spoofer", "is_host": True},
+    )
+    assert spoofed.status_code == 200
+    assert spoofed.json()["role"] == "participant"
+
+    # Second user with wrong host_token + is_host=True -> downgraded to participant
+    wrong_token = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Wrong Token", "is_host": True, "host_token": "invalid-token"},
+    )
+    assert wrong_token.status_code == 200
+    assert wrong_token.json()["role"] == "participant"
