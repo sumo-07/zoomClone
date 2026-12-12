@@ -297,3 +297,35 @@ def test_websocket_signaling_and_disconnect(client: TestClient):
         # ws2 disconnected without /leave -> ws1 should receive peer-left
         left_msg = ws1.receive_json()
         assert left_msg == {"type": "peer-left", "participant_id": p2}
+
+
+def test_join_returns_livekit_token_when_configured(client: TestClient, monkeypatch):
+    import jwt
+
+    test_url = "wss://example.livekit.cloud"
+    test_key = "APIexampleKey123456"
+    test_secret = "super-secret-livekit-key-at-least-32-bytes"
+    monkeypatch.setattr(settings, "LIVEKIT_URL", test_url)
+    monkeypatch.setattr(settings, "LIVEKIT_API_KEY", test_key)
+    monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", test_secret)
+
+    code = client.post("/api/meetings", json={"title": "LiveKit Room", "is_instant": True}).json()[
+        "meeting_code"
+    ]
+    res = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Alice Host", "is_host": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["livekit_url"] == test_url
+    assert isinstance(body["livekit_token"], str)
+    assert len(body["livekit_token"].split(".")) == 3
+
+    claims = jwt.decode(body["livekit_token"], test_secret, algorithms=["HS256"])
+    assert claims["iss"] == test_key
+    assert claims["sub"] == body["participant_id"]
+    assert claims["name"] == "Alice Host"
+    assert claims["video"]["roomJoin"] is True
+    assert claims["video"]["room"] == code
+    assert claims["video"]["roomAdmin"] is True

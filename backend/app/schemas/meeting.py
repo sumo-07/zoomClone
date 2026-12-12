@@ -73,6 +73,8 @@ class JoinMeetingResponse(BaseModel):
     role: str
     meeting: MeetingOut
     participants: list[ParticipantOut]
+    livekit_url: str | None = None
+    livekit_token: str | None = None
 
 
 class ControlRequest(BaseModel):

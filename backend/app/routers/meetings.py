@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.meeting import Meeting
 from app.models.participant import Participant
@@ -18,6 +19,7 @@ from app.schemas.meeting import (
 )
 from app.schemas.participant import ParticipantOut
 from app.services import meeting_service
+from app.services.livekit_service import create_livekit_token
 from app.services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
@@ -114,11 +116,20 @@ def join_meeting(
     db.refresh(participant)
 
     participants = meeting_service.get_active_participants(db, meeting.id)
+    livekit_token = create_livekit_token(
+        meeting_code=code,
+        participant_id=participant.id,
+        display_name=participant.display_name,
+        is_host=payload.is_host,
+    )
+    livekit_url = settings.LIVEKIT_URL if livekit_token else None
     return JoinMeetingResponse(
         participant_id=participant.id,
         role=role,
         meeting=meeting,
         participants=participants,
+        livekit_url=livekit_url,
+        livekit_token=livekit_token,
     )
 
 

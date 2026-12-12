@@ -7,6 +7,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./zoom.db"
     CORS_ORIGINS: str = "http://localhost:3000"
     AUTO_END_GRACE_SECONDS: int = 45
+    LIVEKIT_URL: str = ""
+    LIVEKIT_API_KEY: str = ""
+    LIVEKIT_API_SECRET: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
