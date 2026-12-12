@@ -42,22 +42,14 @@ export default function MeetingPage() {
 
   const {
     activeSession,
-    isMinimized,
     media,
     pendingWaiting,
     clearPendingWaiting,
     startMeetingSession,
-    restoreMeeting,
     endMeetingSession,
   } = useMeetingSession();
 
   const isSameActiveSession = activeSession?.meeting.code === meetingCode;
-
-  useEffect(() => {
-    if (isSameActiveSession && isMinimized) {
-      restoreMeeting();
-    }
-  }, [isSameActiveSession, isMinimized, restoreMeeting]);
 
   useEffect(() => {
     if (pendingWaiting && pendingWaiting.meeting.code === meetingCode) {

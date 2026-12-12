@@ -1,7 +1,7 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { type RailSection } from "@/components/dashboard/SideRail";
 import { MeetingRoom } from "@/components/meeting/MeetingRoom";
 import { WorkplaceMeetingShell } from "@/components/meeting/WorkplaceMeetingShell";
@@ -55,11 +55,21 @@ export function useMeetingSession(): MeetingSessionContextValue {
 
 export function MeetingSessionProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const media = useMediaStream({ autoStart: false });
 
   const [activeSession, setActiveSession] = useState<ActiveMeetingSession | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
   const [pendingWaiting, setPendingWaiting] = useState<PendingWaitingSession | null>(null);
+  const activeMeetingCode = activeSession?.meeting.code ?? null;
+
+  useEffect(() => {
+    if (!activeMeetingCode) return;
+    const isOnActiveMeetingRoute =
+      pathname === `/meeting/${activeMeetingCode}` ||
+      pathname === `/meeting/${encodeURIComponent(activeMeetingCode)}`;
+    setIsMinimized(!isOnActiveMeetingRoute);
+  }, [pathname, activeMeetingCode]);
 
   const startMeetingSession = useCallback((session: ActiveMeetingSession) => {
     setPendingWaiting(null);
