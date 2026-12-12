@@ -113,6 +113,64 @@
   color: #ffffff;
 }
 
+.waitingToast {
+  position: absolute;
+  top: 28%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  padding: 12px 16px 12px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 17px;
+  background: #050505;
+  color: #f7f9fa;
+  box-shadow: var(--shadow-lg);
+}
+
+.waitingToastWithSidebar {
+  left: calc(50% - 199px);
+}
+
+.waitingToastText {
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.waitingToastAdmit {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0 18px;
+  border-radius: 8px;
+  background: #0e78f5;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.waitingToastAdmit:hover {
+  background: #0869dc;
+}
+
+.waitingToastDismiss {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  color: #ffffff;
+}
+
+.waitingToastDismiss:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
 .endedCard {
   height: 100dvh;
   display: flex;

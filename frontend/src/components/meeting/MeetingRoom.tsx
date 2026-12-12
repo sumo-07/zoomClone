@@ -42,6 +42,8 @@ export function MeetingRoom({
   const [hasConnectedOnce, setHasConnectedOnce] = useState(false);
   const [permissionToastDismissed, setPermissionToastDismissed] = useState(false);
   const [waitingParticipants, setWaitingParticipants] = useState<Participant[]>([]);
+  const [waitingNotifications, setWaitingNotifications] = useState<Participant[]>([]);
+  const seenWaitingIdsRef = useRef<Set<string> | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleForceMute = useCallback(() => {
@@ -105,7 +107,21 @@ export function MeetingRoom({
   const refreshWaitingParticipants = useCallback(async () => {
     if (!localParticipant.is_host) return;
     try {
-      setWaitingParticipants(await getWaitingRoom(meeting.code, localParticipant.id));
+      const nextWaiting = await getWaitingRoom(meeting.code, localParticipant.id);
+      const previousIds = seenWaitingIdsRef.current;
+      seenWaitingIdsRef.current = new Set(nextWaiting.map((participant) => participant.id));
+      setWaitingParticipants(nextWaiting);
+      if (previousIds === null) {
+        setWaitingNotifications(nextWaiting);
+      } else {
+        const newlyWaiting = nextWaiting.filter((participant) => !previousIds.has(participant.id));
+        if (newlyWaiting.length) {
+          setWaitingNotifications((current) => [
+            ...current,
+            ...newlyWaiting.filter((participant) => !current.some((item) => item.id === participant.id)),
+          ]);
+        }
+      }
     } catch {
       setWaitingParticipants([]);
     }
@@ -119,6 +135,7 @@ export function MeetingRoom({
   }, [localParticipant.is_host, refreshWaitingParticipants]);
 
   const handleWaitingRoomAction = useCallback(async (action: "admit" | "deny", participantId: string) => {
+    setWaitingNotifications((current) => current.filter((participant) => participant.id !== participantId));
     await updateControls(meeting.code, localParticipant.id, {
       action,
       target_participant_id: participantId,
@@ -359,6 +376,17 @@ export function MeetingRoom({
       />
 
       <div className={styles.stage}>
+        {waitingNotifications[0] && localParticipant.is_host && (
+          <div className={`${styles.waitingToast} ${isParticipantsOpen ? styles.waitingToastWithSidebar : ""}`} role="status" aria-live="polite">
+            <span className={styles.waitingToastText}>{waitingNotifications[0].name} entered the waiting room</span>
+            <button type="button" className={styles.waitingToastAdmit} onClick={() => void handleWaitingRoomAction("admit", waitingNotifications[0].id)}>
+              Admit
+            </button>
+            <button type="button" className={styles.waitingToastDismiss} onClick={() => setWaitingNotifications((current) => current.slice(1))} aria-label="Dismiss waiting room notification">
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        )}
         {media.permissionError && !permissionToastDismissed && (
           <div className={styles.permissionToast} role="status" aria-live="polite">
             <span className={styles.permissionToastText}>
