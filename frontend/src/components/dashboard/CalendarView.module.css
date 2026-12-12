@@ -869,3 +869,17 @@
     max-height: 480px;
   }
 }
+
+@media (max-width: 720px) {
+  .sidebar:not(.sidebarCollapsed) {
+    max-height: min(42dvh, 320px);
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 960px) and (max-height: 640px) {
+  .sidebar:not(.sidebarCollapsed) {
+    max-height: min(42dvh, 300px);
+    overflow-y: auto;
+  }
+}

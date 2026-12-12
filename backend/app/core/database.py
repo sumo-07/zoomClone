@@ -21,6 +21,9 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
     if eng.dialect.name != "sqlite":
         return
     with eng.begin() as conn:
+        user_cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()]
+        if user_cols and "password_hash" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN password_hash VARCHAR(256)")
         cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(meetings)").fetchall()]
         migrations = {
             "host_secret": "VARCHAR(64)",

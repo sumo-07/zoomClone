@@ -69,4 +69,5 @@
   /* Transitions */
   --transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
   --transition-normal: 220ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-emphasis: 320ms cubic-bezier(0.2, 0, 0, 1);
 }

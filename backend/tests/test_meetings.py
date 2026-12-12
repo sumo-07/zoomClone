@@ -88,6 +88,44 @@ def test_default_profile_name_updates_for_all_meetings(client: TestClient):
     assert blank.status_code == 422
 
 
+def test_accounts_have_isolated_meeting_lists(client: TestClient):
+    shared_code = client.post("/api/meetings", json={"title": "Shared default", "is_instant": True}).json()["meeting_code"]
+    account = client.post("/api/auth/signup", json={"name": "Priya User", "email": "priya@example.com", "password": "Safe-Password123!", "password_confirm": "Safe-Password123!"})
+    assert account.status_code == 201
+    private = client.post("/api/meetings", json={"title": "Private account", "is_instant": True})
+    assert private.status_code == 201
+    assert {m["title"] for m in client.get("/api/meetings").json()["upcoming"]} == {"Private account"}
+    client.post("/api/auth/default")
+    client.cookies.clear()
+    default_titles = {m["title"] for m in client.get("/api/meetings").json()["upcoming"]}
+    assert "Shared default" in default_titles
+    assert "Private account" not in default_titles
+    assert shared_code not in {m["meeting_code"] for m in client.get("/api/meetings").json()["upcoming"] if m["title"] == "Private account"}
+
+
+def test_account_owner_controls_edit_delete_and_guests_stay_off_dashboard(client: TestClient):
+    first = client.post("/api/auth/signup", json={"name": "Owner One", "email": "owner1@example.com", "password": "Secure-Pass123!", "password_confirm": "Secure-Pass123!"})
+    assert first.status_code == 201
+    meeting = client.post("/api/meetings", json={"title": "Owner meeting", "scheduled_at": (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(), "duration_minutes": 30})
+    code = meeting.json()["meeting_code"]
+    host_token = meeting.json()["host_token"]
+    passcode = meeting.json()["passcode"]
+
+    client.post("/api/auth/logout")
+    second = client.post("/api/auth/signup", json={"name": "Owner Two", "email": "owner2@example.com", "password": "Secure-Pass456!", "password_confirm": "Secure-Pass456!"})
+    assert second.status_code == 201
+    payload = {"title": "Attempted edit", "scheduled_at": "2030-01-02T12:00:00Z", "duration_minutes": 30}
+    headers = {"X-Host-Token": host_token}
+    assert client.put(f"/api/meetings/{code}", json=payload, headers=headers).status_code == 403
+    assert client.delete(f"/api/meetings/{code}", headers=headers).status_code == 403
+    assert all(item["meeting_code"] != code for item in client.get("/api/meetings").json()["upcoming"])
+
+    client.cookies.clear()
+    guest = client.post(f"/api/meetings/{code}/join", json={"display_name": "Guest", "passcode": passcode})
+    assert guest.status_code == 200
+    assert all(item["meeting_code"] != code for item in client.get("/api/meetings").json()["upcoming"])
+
+
 def test_create_instant_and_scheduled_meetings(client: TestClient):
     instant = client.post("/api/meetings", json={"title": "Quick Sync", "is_instant": True})
     assert instant.status_code == 201

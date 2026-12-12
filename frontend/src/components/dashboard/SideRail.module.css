@@ -92,20 +92,23 @@
 
   .topGroup {
     flex-direction: row;
-    justify-content: space-around;
+    justify-content: space-between;
     width: auto;
-    flex: 4;
-    gap: 2px;
+    flex: 5 1 0;
+    min-width: 0;
+    gap: 0;
   }
 
   .bottomGroup {
-    flex: 1;
+    flex: 1 1 0;
     width: auto;
+    min-width: 0;
   }
 
   .item {
-    width: auto;
-    min-width: 54px;
-    padding: 4px 8px;
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 0;
+    padding: 4px 2px;
   }
 }

@@ -3,8 +3,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.auth import get_current_user
 from app.models.user import User
-from app.services.meeting_service import get_or_create_default_host
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
@@ -29,13 +29,13 @@ class ProfileOut(BaseModel):
 
 
 @router.get("", response_model=ProfileOut)
-def get_profile(db: Session = Depends(get_db)) -> User:
-    return get_or_create_default_host(db)
+def get_profile(user: User = Depends(get_current_user)) -> User:
+    return user
 
 
 @router.put("", response_model=ProfileOut)
-def update_profile(payload: ProfileUpdate, db: Session = Depends(get_db)) -> User:
-    host = get_or_create_default_host(db)
+def update_profile(payload: ProfileUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> User:
+    host = user
     host.name = payload.name
     try:
         db.commit()

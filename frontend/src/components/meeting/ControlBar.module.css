@@ -381,3 +381,72 @@
     padding: 0 6px;
   }
 }
+
+@media (max-width: 480px) {
+  .bar {
+    padding: 0 4px;
+  }
+
+  .leftGroup,
+  .centerGroup {
+    gap: 2px;
+  }
+
+  .splitMain,
+  .splitMainParticipants,
+  .splitMainShare {
+    min-width: 38px;
+    padding: 0 2px;
+  }
+
+  .hostToolsBtn,
+  .moreBtn {
+    min-width: 38px;
+    padding: 0 2px;
+  }
+
+  .ctrlLabel {
+    display: none;
+  }
+
+  .leaveBtn,
+  .leaveBtnCancel {
+    min-width: 52px;
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .centerGroup .popover {
+    position: fixed;
+    right: 8px;
+    bottom: 56px;
+    left: auto;
+    width: min(228px, calc(100vw - 16px));
+    min-width: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .leftGroup,
+  .centerGroup {
+    gap: 1px;
+  }
+
+  .splitMain,
+  .splitMainParticipants,
+  .splitMainShare,
+  .hostToolsBtn,
+  .moreBtn {
+    min-width: 34px;
+  }
+
+  .hostToolsBtn {
+    min-width: 36px;
+  }
+
+  .leaveBtn,
+  .leaveBtnCancel {
+    min-width: 48px;
+    padding: 0 4px;
+  }
+}

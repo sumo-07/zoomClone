@@ -16,6 +16,7 @@ import {
   type MeetingListTab,
 } from "@/components/dashboard/MeetingList";
 import { MeetingDetailsModal } from "@/components/dashboard/MeetingDetailsModal";
+import { WelcomeScreen } from "@/components/dashboard/WelcomeScreen";
 import { Navbar } from "@/components/dashboard/Navbar";
 import { type RailSection, SideRail } from "@/components/dashboard/SideRail";
 import {
@@ -26,7 +27,7 @@ import {
   RecordingsIcon,
   SparklesIcon,
 } from "@/components/Icons";
-import { createMeeting, deleteMeeting as deleteMeetingApi, getMeeting, getMeetingPasscode, getProfile, listMeetings, updateProfile } from "@/lib/api";
+import { continueAsDefault, createMeeting, deleteMeeting as deleteMeetingApi, getCurrentAccount, getMeeting, getMeetingPasscode, getProfile, listMeetings, signIn, signOut, signUp, updateProfile, type AuthAccount } from "@/lib/api";
 import { getStoredMeetingPasscode, storeMeetingPasscode } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./page.module.css";
@@ -41,6 +42,8 @@ export default function DashboardPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [profileName, setProfileName] = useState("Alex Morgan");
+  const [entryLoading, setEntryLoading] = useState(true);
+  const [showEntry, setShowEntry] = useState(true);
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
   const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -52,6 +55,21 @@ export default function DashboardPage() {
   const [scheduledConfirmation, setScheduledConfirmation] = useState<Meeting | null>(null);
   const [scheduleInitialDate, setScheduleInitialDate] = useState<Date | null>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+
+  useEffect(() => {
+    const sectionTitles: Record<RailSection, string> = {
+      home: "Home",
+      chat: "Chat",
+      calendar: "Calendar",
+      contacts: "Contacts",
+      more: "More",
+    };
+    document.title = showEntry
+      ? "Welcome"
+      : showSettingsModal
+        ? "Settings"
+        : sectionTitles[activeSection];
+  }, [activeSection, showEntry, showSettingsModal]);
 
   const fetchMeetings = useCallback(async () => {
     try {
@@ -96,14 +114,63 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    fetchMeetings();
+    let active = true;
+    void getCurrentAccount().then((account) => {
+      if (!active) return;
+      const enter = !account.is_default || localStorage.getItem("zoom_default_mode") === "1";
+      setProfileName(account.name);
+      setShowEntry(!enter);
+      if (enter) {
+        void fetchMeetings();
+        void getProfile().then((profile) => setProfileName(profile.name));
+      }
+    }).catch(() => {
+      if (active) setShowEntry(true);
+    }).finally(() => { if (active) setEntryLoading(false); });
+    return () => { active = false; };
   }, [fetchMeetings]);
 
-  useEffect(() => {
-    void getProfile().then((profile) => setProfileName(profile.name)).catch(() => {
-      // Keep the seeded default name visible while the profile service is unavailable.
-    });
-  }, []);
+  const enterAccount = (account: AuthAccount) => {
+    for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith("zoom_host_token_") || key?.startsWith("zoom_host_intent_") || key?.startsWith("zoom_meeting_passcode_")) {
+        sessionStorage.removeItem(key);
+      }
+    }
+    localStorage.removeItem("zoom_default_mode");
+    setProfileName(account.name);
+    setMeetings([]);
+    setSelectedMeeting(null);
+    setEditingMeeting(null);
+    setSearchQuery("");
+    setActiveSection("home");
+    setShowEntry(false);
+    setIsLoading(true);
+    void fetchMeetings();
+    void getProfile().then((profile) => setProfileName(profile.name));
+  };
+  const handleDefault = async () => {
+    const account = await continueAsDefault();
+    localStorage.setItem("zoom_default_mode", "1");
+    enterAccount(account);
+  };
+  const handleSignIn = async (email: string, password: string) => enterAccount(await signIn(email, password));
+  const handleSignUp = async (name: string, email: string, password: string, confirm: string) => enterAccount(await signUp(name, email, password, confirm));
+  const handleSignOut = async () => {
+    await signOut();
+    for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith("zoom_host_token_") || key?.startsWith("zoom_host_intent_") || key?.startsWith("zoom_meeting_passcode_")) {
+        sessionStorage.removeItem(key);
+      }
+    }
+    localStorage.removeItem("zoom_default_mode");
+    setMeetings([]);
+    setSelectedMeeting(null);
+    setEditingMeeting(null);
+    setShowSettingsModal(false);
+    setShowEntry(true);
+  };
 
   const saveProfileName = async (name: string) => {
     const profile = await updateProfile(name);
@@ -185,6 +252,9 @@ export default function DashboardPage() {
     [filteredMeetings]
   );
 
+  if (entryLoading) return <div className={styles.page} aria-busy="true" />;
+  if (showEntry) return <WelcomeScreen onDefault={handleDefault} onSignIn={handleSignIn} onSignUp={handleSignUp} />;
+
   return (
     <div className={styles.page}>
       <Navbar
@@ -212,6 +282,7 @@ export default function DashboardPage() {
         <main className={styles.canvasArea}>
           <div
             className={`${styles.canvas} ${activeSection === "calendar" ? styles.canvasCalendar : ""}`}
+            data-section={activeSection}
           >
             {error && (
               <div className={styles.errorBanner} role="alert">
@@ -226,6 +297,7 @@ export default function DashboardPage() {
               </div>
             )}
 
+            <div key={activeSection} className={styles.sectionContent}>
             {activeSection === "home" && (
               <div className={styles.homeStack}>
                 <ClockWidget />
@@ -355,6 +427,7 @@ export default function DashboardPage() {
                 </p>
               </div>
             )}
+            </div>
           </div>
         </main>
       </div>
@@ -428,6 +501,7 @@ export default function DashboardPage() {
         <SettingsModal
           profileName={profileName}
           onSaveProfileName={saveProfileName}
+          onSignOut={handleSignOut}
           onClose={() => setShowSettingsModal(false)}
         />
       )}

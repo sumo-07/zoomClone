@@ -12,10 +12,10 @@
 
 .sidebarPoppedOut {
   position: fixed;
-  top: 80px;
+  top: 16px;
   right: 16px;
   z-index: 60;
-  height: min(720px, calc(100vh - 32px));
+  height: min(720px, calc(100dvh - 32px));
   max-height: calc(100dvh - 32px);
   padding-top: 0;
   padding-bottom: 0;

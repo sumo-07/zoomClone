@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CloseIcon,
@@ -87,6 +87,43 @@ export function ParticipantsSidebar({
   const [reportReason, setReportReason] = useState<"disruptive" | "inappropriate" | "spam" | "other">("disruptive");
   const [reportDetails, setReportDetails] = useState("");
   const [reportError, setReportError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isPoppedOut) return;
+
+    const keepPanelInBounds = () => {
+      const panelElement = panelRef.current;
+      if (!panelElement) return;
+
+      const rect = panelElement.getBoundingClientRect();
+      const baseLeft = rect.left - offset.current.x;
+      const baseTop = rect.top - offset.current.y;
+      const x = Math.max(
+        -baseLeft - rect.width / 2,
+        Math.min(innerWidth - baseLeft - rect.width / 2, offset.current.x)
+      );
+      const y = Math.max(
+        -baseTop - rect.height / 2,
+        Math.min(innerHeight - baseTop - rect.height / 2, offset.current.y)
+      );
+
+      if (x === offset.current.x && y === offset.current.y) return;
+      offset.current = { x, y };
+      if (!animation.current) {
+        animation.current = panelElement.animate(
+          [{ transform: "translate(0, 0)" }],
+          { duration: 0, fill: "forwards" }
+        );
+      }
+      (animation.current.effect as KeyframeEffect | null)?.setKeyframes([
+        { transform: `translate(${x}px, ${y}px)` },
+      ]);
+    };
+
+    keepPanelInBounds();
+    window.addEventListener("resize", keepPanelInBounds);
+    return () => window.removeEventListener("resize", keepPanelInBounds);
+  }, [isPoppedOut]);
 
   const handleInvite = async () => {
     const ok = await copyInviteLink(meetingCode);

@@ -25,6 +25,81 @@ textarea {
   font-size: inherit;
 }
 
+button:not(:disabled):not([aria-disabled="true"]),
+[role="button"]:not([aria-disabled="true"]) {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: var(--transition-fast);
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+button:not(:disabled):not([aria-disabled="true"]):active,
+[role="button"]:not([aria-disabled="true"]):active {
+  transform: scale(0.97);
+}
+
+input,
+select,
+textarea {
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+[class*="card"],
+[class*="Card"],
+[class*="tileBtn"],
+[class*="quickPill"],
+[class*="calendarToggleRow"] {
+  transition: transform var(--transition-normal), border-color var(--transition-normal), box-shadow var(--transition-normal), background-color var(--transition-normal);
+  animation: zoom-surface-enter var(--transition-emphasis) both;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [class*="tileBtn"]:hover:not(:disabled),
+  [class*="quickPill"]:hover,
+  [class*="calendarToggleRow"]:hover {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes zoom-surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modalBackdrop {
+  animation: zoom-backdrop-enter 180ms ease-out both;
+}
+
+.modalDialog {
+  animation: zoom-surface-enter var(--transition-emphasis) both;
+}
+
+@keyframes zoom-backdrop-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 button {
   cursor: pointer;
   border: none;

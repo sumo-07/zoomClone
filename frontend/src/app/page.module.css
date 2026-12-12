@@ -36,6 +36,16 @@
   overflow: hidden;
 }
 
+.sectionContent {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  animation: zoom-surface-enter var(--transition-emphasis) both;
+}
+
 .errorBanner {
   width: 100%;
   max-width: 540px;
@@ -154,7 +164,7 @@
 }
 
 .placeholderCard {
-  margin-top: 48px;
+  margin: auto;
   width: 100%;
   max-width: 420px;
   padding: 36px 24px;

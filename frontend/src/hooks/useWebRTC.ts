@@ -9,7 +9,7 @@ import {
   type LocalVideoTrack,
   type RemoteParticipant,
 } from "livekit-client";
-import { API_BASE_URL, normalizeParticipant } from "@/lib/api";
+import { WEBSOCKET_BASE_URL, normalizeParticipant } from "@/lib/api";
 import type { Participant, WSMessage } from "@/types/meeting";
 
 export interface UseWebRTCOptions {
@@ -57,7 +57,7 @@ function getIceServers(): RTCIceServer[] {
 }
 
 function buildWsUrl(meetingCode: string, participantId: string): string {
-  const base = API_BASE_URL.replace(/^http/i, (m) =>
+  const base = WEBSOCKET_BASE_URL.replace(/^http/i, (m) =>
     m.toLowerCase() === "https" ? "wss" : "ws"
   );
   return `${base}/ws/meetings/${encodeURIComponent(meetingCode)}?participant_id=${encodeURIComponent(participantId)}`;

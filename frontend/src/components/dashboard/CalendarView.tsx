@@ -158,6 +158,16 @@ export function CalendarView({
   }, []);
 
   useEffect(() => {
+    const compactViewport = window.matchMedia(
+      "(max-width: 720px), (max-width: 960px) and (max-height: 640px)"
+    );
+    const syncSidebar = () => setIsSidebarCollapsed(compactViewport.matches);
+    syncSidebar();
+    compactViewport.addEventListener("change", syncSidebar);
+    return () => compactViewport.removeEventListener("change", syncSidebar);
+  }, []);
+
+  useEffect(() => {
     if (eightAmRowRef.current && scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = eightAmRowRef.current.offsetTop;
     }

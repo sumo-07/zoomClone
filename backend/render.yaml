@@ -9,3 +9,7 @@ services:
         value: sqlite:///./zoom.db
       - key: CORS_ORIGINS
         value: http://localhost:3000
+      - key: PRODUCTION
+        value: "true"
+      - key: AUTH_SECRET
+        sync: false
