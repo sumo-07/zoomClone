@@ -54,4 +54,11 @@
     bottom: 60px;
     border-radius: 0;
   }
+
+  .meetingContainerMinimized {
+    bottom: 72px;
+    right: 10px;
+    width: min(192px, calc(100vw - 20px));
+    height: 108px;
+  }
 }

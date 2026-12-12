@@ -316,6 +316,34 @@
 }
 
 @media (max-width: 600px) {
+  .wrapper {
+    padding: 12px;
+  }
+
+  .header {
+    padding: 12px 14px;
+  }
+
+  .formBody {
+    padding: 14px;
+  }
+
+  .mediaOverlay {
+    bottom: 10px;
+    gap: 8px;
+  }
+
+  .mediaBtn {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .actionsRow {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .permissionDialog {
     padding: 26px 20px 22px;
   }
@@ -331,5 +359,20 @@
   .permissionPrimary {
     width: 100%;
     min-width: 0;
+  }
+}
+
+@media (max-height: 720px) {
+  .wrapper {
+    padding: 14px;
+  }
+
+  .permissionDialog {
+    padding: 24px 28px 22px;
+  }
+
+  .permissionIllustration {
+    height: 150px;
+    margin-bottom: 18px;
   }
 }

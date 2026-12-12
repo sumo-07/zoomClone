@@ -155,6 +155,9 @@
 .modalDialog {
   width: 100%;
   max-width: 440px;
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
   background-color: var(--bg-surface);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
@@ -164,6 +167,9 @@
 .modalDialogDark {
   width: 100%;
   max-width: 420px;
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
   background-color: var(--bg-room-elevated);
   color: var(--text-on-dark);
   border: 1px solid var(--border-dark);
@@ -174,6 +180,7 @@
 
 .modalHeader {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   padding: var(--space-4) var(--space-5);
@@ -182,6 +189,7 @@
 
 .modalHeaderDark {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   padding: var(--space-4) var(--space-5);
@@ -210,6 +218,9 @@
 
 .modalBody {
   display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-5);
@@ -217,6 +228,7 @@
 
 .modalFooter {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
@@ -227,11 +239,36 @@
 
 .modalFooterDark {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-5);
   border-top: 1px solid var(--border-dark);
+}
+
+@media (max-width: 480px) {
+  .modalBackdrop {
+    padding: 12px;
+  }
+
+  .modalDialog,
+  .modalDialogDark {
+    max-height: calc(100dvh - 24px);
+  }
+
+  .modalHeader,
+  .modalHeaderDark,
+  .modalBody,
+  .modalFooter,
+  .modalFooterDark {
+    padding: 14px 16px;
+  }
+
+  .modalFooter,
+  .modalFooterDark {
+    flex-wrap: wrap;
+  }
 }
 
 .srOnly {
