@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWebRTC } from "@/hooks/useWebRTC";
 import { endMeeting, leaveMeeting, updateControls } from "@/lib/api";
 import type { UseMediaStreamReturn } from "@/hooks/useMediaStream";
 import type { Meeting, Participant } from "@/types/meeting";
 import { ControlBar } from "./ControlBar";
-import { MeetingTopBar } from "./MeetingTopBar";
+import { MeetingTopBar, type VideoViewMode } from "./MeetingTopBar";
 import { ParticipantsSidebar } from "./ParticipantsSidebar";
 import { VideoGrid } from "./VideoGrid";
 import styles from "./MeetingRoom.module.css";
@@ -29,6 +29,11 @@ export function MeetingRoom({
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
   const [askUnmuteOpen, setAskUnmuteOpen] = useState(false);
   const [terminationNotice, setTerminationNotice] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<VideoViewMode>("gallery");
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [topPopoverOpen, setTopPopoverOpen] = useState(false);
+  const [barPopoverOpen, setBarPopoverOpen] = useState(false);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleForceMute = useCallback(() => {
     media.setMutedState(true);
@@ -210,6 +215,35 @@ export function MeetingRoom({
     router.push("/");
   };
 
+  const keepControlsOpen =
+    isParticipantsOpen ||
+    topPopoverOpen ||
+    barPopoverOpen ||
+    askUnmuteOpen ||
+    isReconnecting;
+
+  const resetHideTimer = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    if (!keepControlsOpen) {
+      hideTimerRef.current = setTimeout(() => {
+        setControlsVisible(false);
+      }, 3500);
+    }
+  }, [keepControlsOpen]);
+
+  useEffect(() => {
+    resetHideTimer();
+    return () => {
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+      }
+    };
+  }, [resetHideTimer]);
+
   if (terminationNotice) {
     return (
       <div className={styles.endedCard}>
@@ -228,12 +262,31 @@ export function MeetingRoom({
     );
   }
 
+  const effectiveControlsVisible = controlsVisible || keepControlsOpen;
+  const hostName =
+    meeting.host_name ||
+    displayParticipants.find((p) => p.is_host)?.name ||
+    undefined;
+
   return (
-    <div className={styles.room}>
+    <div
+      className={styles.room}
+      onMouseMove={resetHideTimer}
+      onMouseEnter={resetHideTimer}
+      onMouseDown={resetHideTimer}
+      onKeyDown={resetHideTimer}
+    >
       <MeetingTopBar
         title={meeting.title}
         meetingCode={meeting.code}
+        hostName={hostName}
         isReconnecting={isReconnecting}
+        isVisible={effectiveControlsVisible}
+        viewMode={viewMode}
+        onToggleViewMode={() =>
+          setViewMode((prev) => (prev === "gallery" ? "speaker" : "gallery"))
+        }
+        onPopoverOpenChange={setTopPopoverOpen}
       />
 
       <div className={styles.stage}>
@@ -242,6 +295,8 @@ export function MeetingRoom({
           localParticipantId={localParticipant.id}
           localStream={media.stream}
           remoteStreams={remoteStreams}
+          viewMode={viewMode}
+          controlsVisible={effectiveControlsVisible}
         />
 
         {isParticipantsOpen && (
@@ -265,12 +320,15 @@ export function MeetingRoom({
         isParticipantsOpen={isParticipantsOpen}
         participantCount={displayParticipants.length}
         isHost={localParticipant.is_host}
+        isVisible={effectiveControlsVisible}
         onToggleMic={handleToggleMic}
         onToggleCamera={handleToggleCamera}
         onToggleParticipants={() => setIsParticipantsOpen((o) => !o)}
         onToggleScreenShare={handleToggleScreenShare}
+        onMuteAll={handleHostMuteAll}
         onLeaveMeeting={handleLeave}
         onEndMeetingForAll={handleEndForAll}
+        onPopoverOpenChange={setBarPopoverOpen}
       />
 
       {askUnmuteOpen && (

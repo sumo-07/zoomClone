@@ -10,16 +10,27 @@ interface VideoTileProps {
   participant: Participant;
   stream: MediaStream | null;
   isLocal: boolean;
+  compact?: boolean;
+  isActiveSpeaker?: boolean;
+  onSelect?: () => void;
 }
 
-export function VideoTile({ participant, stream, isLocal }: VideoTileProps) {
+export function VideoTile({
+  participant,
+  stream,
+  isLocal,
+  compact = false,
+  isActiveSpeaker = false,
+  onSelect,
+}: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const hasLiveVideoTrack = Boolean(
     stream && stream.getVideoTracks().some((t) => t.readyState === "live")
   );
   const showVideo =
-    hasLiveVideoTrack && (!participant.is_camera_off || Boolean(participant.is_screen_sharing));
+    hasLiveVideoTrack &&
+    (!participant.is_camera_off || Boolean(participant.is_screen_sharing));
 
   useEffect(() => {
     const el = videoRef.current;
@@ -36,9 +47,34 @@ export function VideoTile({ participant, stream, isLocal }: VideoTileProps) {
     .filter(Boolean)
     .join(" ");
 
+  const tileClasses = [
+    styles.tile,
+    compact ? styles.tileCompact : "",
+    isActiveSpeaker
+      ? styles.tileActiveSpeaker
+      : participant.is_host
+        ? styles.tileHighlight
+        : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <div
-      className={`${styles.tile} ${participant.is_host ? styles.tileHighlight : ""}`}
+      className={tileClasses}
+      onClick={onSelect}
+      role={onSelect ? "button" : undefined}
+      tabIndex={onSelect ? 0 : undefined}
+      onKeyDown={
+        onSelect
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelect();
+              }
+            }
+          : undefined
+      }
     >
       {showVideo ? (
         <video
@@ -50,23 +86,31 @@ export function VideoTile({ participant, stream, isLocal }: VideoTileProps) {
         />
       ) : (
         <div className={styles.avatarWrap}>
-          <div className={styles.avatar}>{getInitials(participant.name)}</div>
+          <div
+            className={`${styles.avatar} ${compact ? styles.avatarCompact : ""}`}
+          >
+            {getInitials(participant.name)}
+          </div>
         </div>
       )}
 
-      {participant.is_screen_sharing && (
+      {participant.is_screen_sharing && !compact && (
         <span className={styles.sharingTag}>Sharing Screen</span>
       )}
 
-      <div className={styles.namePill}>
+      <div
+        className={`${styles.namePill} ${compact ? styles.namePillCompact : ""}`}
+      >
         {participant.is_muted && (
-          <MicOffIcon size={14} className={styles.micOffIcon} />
+          <MicOffIcon size={compact ? 12 : 14} className={styles.micOffIcon} />
         )}
         <span className={styles.nameText}>
           {participant.name}
           {isLocal ? " (You)" : ""}
         </span>
-        {participant.is_host && <span className={styles.hostTag}>Host</span>}
+        {participant.is_host && !compact && (
+          <span className={styles.hostTag}>Host</span>
+        )}
       </div>
     </div>
   );
