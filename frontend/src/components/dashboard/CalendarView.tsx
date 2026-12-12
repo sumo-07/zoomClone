@@ -9,6 +9,8 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronsLeftIcon,
+  ChevronsRightIcon,
   ClockIcon,
   CloseIcon,
   CopyIcon,
@@ -153,6 +155,7 @@ export function CalendarView({
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
   const [viewMode, setViewMode] = useState<CalendarViewMode>("work");
   const [showAlexCalendar, setShowAlexCalendar] = useState(true);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
   const [showJoinInfo, setShowJoinInfo] = useState(false);
@@ -323,95 +326,121 @@ export function CalendarView({
 
   return (
     <div className={styles.wrapper}>
-      <aside className={styles.sidebar} aria-label="Calendar sidebar">
-        <div className={styles.connectRow}>
-          <button type="button" className={styles.connectBtn}>
-            <CalendarLinkIcon size={16} />
-            <span>Connect calendar</span>
-          </button>
-
-          <div className={styles.createMenuWrap} ref={createMenuRef}>
-            <button
-              type="button"
-              className={styles.addBtn}
-              onClick={() => setShowCreateMenu((prev) => !prev)}
-              aria-expanded={showCreateMenu}
-              aria-haspopup="menu"
-              aria-label="Create event"
-              title="Create event"
-            >
-              <PlusIcon size={16} />
+      {!isSidebarCollapsed && (
+        <aside className={styles.sidebar} aria-label="Calendar sidebar">
+          <div className={styles.connectRow}>
+            <button type="button" className={styles.connectBtn}>
+              <CalendarLinkIcon size={16} />
+              <span>Connect calendar</span>
             </button>
 
-            {showCreateMenu && (
-              <div className={styles.dropdownMenu} role="menu" aria-label="Create options">
+            <div className={styles.connectActions}>
+              <div className={styles.createMenuWrap} ref={createMenuRef}>
                 <button
                   type="button"
-                  role="menuitem"
-                  className={styles.dropdownItem}
-                  onClick={() => {
-                    setShowCreateMenu(false);
-                    onScheduleClick();
-                  }}
+                  className={styles.addBtn}
+                  onClick={() => setShowCreateMenu((prev) => !prev)}
+                  aria-expanded={showCreateMenu}
+                  aria-haspopup="menu"
+                  aria-label="Create event"
+                  title="Create event"
                 >
-                  <span>Create event</span>
+                  <PlusIcon size={16} />
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.dropdownItem}
-                  onClick={() => setShowCreateMenu(false)}
-                >
-                  <span>Booking page</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.dropdownItem}
-                  onClick={() => setShowCreateMenu(false)}
-                >
-                  <span>One-off booking page</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.dropdownItem}
-                  onClick={() => setShowCreateMenu(false)}
-                >
-                  <span>Meeting poll</span>
-                </button>
+
+                {showCreateMenu && (
+                  <div className={styles.dropdownMenu} role="menu" aria-label="Create options">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.dropdownItem}
+                      onClick={() => {
+                        setShowCreateMenu(false);
+                        onScheduleClick();
+                      }}
+                    >
+                      <span>Create event</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.dropdownItem}
+                      onClick={() => setShowCreateMenu(false)}
+                    >
+                      <span>Booking page</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.dropdownItem}
+                      onClick={() => setShowCreateMenu(false)}
+                    >
+                      <span>One-off booking page</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.dropdownItem}
+                      onClick={() => setShowCreateMenu(false)}
+                    >
+                      <span>Meeting poll</span>
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
+
+              <button
+                type="button"
+                className={styles.collapseSidebarBtn}
+                onClick={() => setIsSidebarCollapsed(true)}
+                aria-label="Hide calendar panel"
+                title="Hide calendar panel"
+              >
+                <ChevronsLeftIcon size={16} />
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div className={styles.miniCalCard}>
-          <MiniCalendar
-            selectedDate={selectedDate}
-            onSelectDate={setSelectedDate}
-            markedDates={markedDates}
-          />
-        </div>
-
-        <div className={styles.calendarListSection}>
-          <label className={styles.calendarToggleRow}>
-            <input
-              type="checkbox"
-              className={styles.calendarCheckbox}
-              checked={showAlexCalendar}
-              onChange={(e) => setShowAlexCalendar(e.target.checked)}
+          <div className={styles.miniCalCard}>
+            <MiniCalendar
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
+              markedDates={markedDates}
             />
-            <span className={styles.avatarBadge} aria-hidden="true">
-              AM
-            </span>
-            <span className={styles.calendarOwnerName}>Alex Morgan</span>
-          </label>
-        </div>
-      </aside>
+          </div>
+
+          <div className={styles.calendarListSection}>
+            <label className={styles.calendarToggleRow}>
+              <input
+                type="checkbox"
+                className={styles.calendarCheckbox}
+                checked={showAlexCalendar}
+                onChange={(e) => setShowAlexCalendar(e.target.checked)}
+              />
+              <span className={styles.avatarBadge} aria-hidden="true">
+                AM
+              </span>
+              <span className={styles.calendarOwnerName}>Alex Morgan</span>
+            </label>
+          </div>
+        </aside>
+      )}
 
       <section className={styles.main} aria-label="Calendar grid">
         <div className={styles.toolbar}>
           <div className={styles.toolbarLeft}>
+            {isSidebarCollapsed && (
+              <button
+                type="button"
+                className={styles.iconToolBtn}
+                onClick={() => setIsSidebarCollapsed(false)}
+                aria-label="Show calendar panel"
+                title="Show calendar panel"
+              >
+                <ChevronsRightIcon size={16} />
+              </button>
+            )}
+
             <button
               type="button"
               className={styles.todayBtn}
