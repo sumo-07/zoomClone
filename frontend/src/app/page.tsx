@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ActionTiles } from "@/components/dashboard/ActionTiles";
+import { CalendarView } from "@/components/dashboard/CalendarView";
 import { ClockWidget } from "@/components/dashboard/ClockWidget";
 import {
   JoinMeetingModal,
@@ -135,7 +136,9 @@ export default function DashboardPage() {
         />
 
         <main className={styles.canvasArea}>
-          <div className={styles.canvas}>
+          <div
+            className={`${styles.canvas} ${activeSection === "calendar" ? styles.canvasCalendar : ""}`}
+          >
             {error && (
               <div className={styles.errorBanner} role="alert">
                 <span>{error}</span>
@@ -214,34 +217,13 @@ export default function DashboardPage() {
             )}
 
             {activeSection === "calendar" && (
-              <div className={styles.sectionStack}>
-                <div className={styles.sectionTop}>
-                  <div>
-                    <h1 className={styles.sectionTitle}>Meetings &amp; Calendar</h1>
-                    <p className={styles.sectionSubtitle}>
-                      View upcoming scheduled meetings or revisit recent sessions.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btnPrimary"
-                    onClick={() => setShowScheduleModal(true)}
-                  >
-                    + Schedule Meeting
-                  </button>
-                </div>
-
-                <MeetingList
-                  activeTab={meetingTab}
-                  onTabChange={setMeetingTab}
-                  upcomingMeetings={upcomingMeetings}
-                  recentMeetings={recentMeetings}
-                  isLoading={isLoading}
-                  searchQuery={searchQuery}
-                  onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
-                  onScheduleClick={() => setShowScheduleModal(true)}
-                />
-              </div>
+              <CalendarView
+                meetings={filteredMeetings}
+                isLoading={isLoading}
+                onRefresh={fetchMeetings}
+                onJoinOrStart={(code) => navigateToMeeting(code, "Alex Morgan")}
+                onScheduleClick={() => setShowScheduleModal(true)}
+              />
             )}
 
             {activeSection === "contacts" && (

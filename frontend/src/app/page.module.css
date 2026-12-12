@@ -30,6 +30,12 @@
   align-items: center;
 }
 
+.canvasCalendar {
+  padding: 0;
+  align-items: stretch;
+  overflow: hidden;
+}
+
 .errorBanner {
   width: 100%;
   max-width: 540px;

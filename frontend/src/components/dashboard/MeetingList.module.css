@@ -4,7 +4,6 @@
   background-color: #FFFFFF;
   border: 1px solid #E4E7EC;
   border-radius: 12px;
-  overflow: hidden;
 }
 
 .header {
@@ -15,11 +14,51 @@
   padding: 14px 18px 10px;
 }
 
+.datePickerWrap {
+  position: relative;
+}
+
+.dateTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  margin-left: -8px;
+  border-radius: 8px;
+  transition: background-color var(--transition-fast);
+}
+
+.dateTrigger:hover {
+  background-color: #F4F6F9;
+}
+
 .dateHeading {
   font-size: 16px;
   font-weight: 700;
   color: #1C1D20;
   letter-spacing: -0.01em;
+}
+
+.dateChevron {
+  color: #525965;
+  transition: transform var(--transition-fast);
+}
+
+.dateChevronOpen {
+  transform: rotate(180deg);
+}
+
+.calendarPopover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  width: 264px;
+  padding: 14px;
+  background-color: #FFFFFF;
+  border: 1px solid #E2E5EB;
+  border-radius: 12px;
+  box-shadow: var(--shadow-md);
 }
 
 .segmented {
@@ -80,6 +119,17 @@
 .todayPill:hover {
   background-color: #F4F6F9;
   border-color: #C2C8D2;
+}
+
+.pillActive {
+  border-color: #0E71EB;
+  background-color: #EAF2FF;
+  color: #0E71EB;
+}
+
+.pillActive:hover {
+  background-color: #DCE9FF;
+  border-color: #0E71EB;
 }
 
 .arrowGroup {
@@ -295,6 +345,20 @@
   text-align: center;
   font-size: 13px;
   color: #6E727C;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.showAllLink {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0E71EB;
+}
+
+.showAllLink:hover {
+  text-decoration: underline;
 }
 
 @media (max-width: 560px) {

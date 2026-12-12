@@ -1,18 +1,24 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
   MoreDotsIcon,
 } from "@/components/Icons";
+import { MiniCalendar } from "@/components/dashboard/MiniCalendar";
 import {
+  addDays,
   copyInviteLink,
+  formatDateHeaderLabel,
   formatMeetingCode,
   formatMeetingTimeRange,
-  formatTodayShort,
+  getMeetingDate,
+  isSameDay,
+  toDateKey,
 } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./MeetingList.module.css";
@@ -41,13 +47,81 @@ export function MeetingList({
   onScheduleClick,
 }: MeetingListProps) {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const [todayLabel, setTodayLabel] = useState("Today");
+  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
+  const [filterByDate, setFilterByDate] = useState(false);
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setTodayLabel(formatTodayShort(new Date()));
+    setMounted(true);
   }, []);
 
-  const meetings = activeTab === "upcoming" ? upcomingMeetings : recentMeetings;
+  useEffect(() => {
+    if (!showCalendar) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        pickerRef.current &&
+        !pickerRef.current.contains(event.target as Node)
+      ) {
+        setShowCalendar(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowCalendar(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showCalendar]);
+
+  const markedDates = useMemo(() => {
+    const keys = new Set<string>();
+    for (const m of [...upcomingMeetings, ...recentMeetings]) {
+      const d = getMeetingDate(m);
+      if (d) keys.add(toDateKey(d));
+    }
+    return keys;
+  }, [upcomingMeetings, recentMeetings]);
+
+  const tabMeetings =
+    activeTab === "upcoming" ? upcomingMeetings : recentMeetings;
+
+  const meetings = useMemo(() => {
+    if (!filterByDate) return tabMeetings;
+    return tabMeetings.filter((m) => {
+      const d = getMeetingDate(m);
+      return d ? isSameDay(d, selectedDate) : false;
+    });
+  }, [tabMeetings, filterByDate, selectedDate]);
+
+  const dateLabel = mounted ? formatDateHeaderLabel(selectedDate) : "Today";
+  const isTodaySelected = mounted && isSameDay(selectedDate, new Date());
+
+  const handleSelectDate = (date: Date) => {
+    setSelectedDate(date);
+    setFilterByDate(true);
+    setShowCalendar(false);
+  };
+
+  const handleTodayClick = () => {
+    setSelectedDate(new Date());
+    setFilterByDate(true);
+    setShowCalendar(false);
+  };
+
+  const handleStepDay = (delta: number) => {
+    setSelectedDate((prev) => addDays(prev, delta));
+    setFilterByDate(true);
+  };
 
   const handleCopy = async (code: string) => {
     const ok = await copyInviteLink(code);
@@ -63,14 +137,44 @@ export function MeetingList({
     ? `No ${activeTab} meetings matching "${searchQuery.trim()}".`
     : isLoading
       ? "Loading meetings..."
-      : activeTab === "upcoming"
-        ? "No upcoming meetings scheduled today."
-        : "No recent meetings yet.";
+      : filterByDate
+        ? `No ${activeTab} meetings on ${dateLabel}.`
+        : activeTab === "upcoming"
+          ? "No upcoming meetings scheduled."
+          : "No recent meetings yet.";
 
   return (
     <section className={styles.card} aria-label="Meetings">
       <div className={styles.header}>
-        <h2 className={styles.dateHeading}>{todayLabel}</h2>
+        <div className={styles.datePickerWrap} ref={pickerRef}>
+          <button
+            type="button"
+            className={styles.dateTrigger}
+            onClick={() => setShowCalendar((prev) => !prev)}
+            aria-expanded={showCalendar}
+            aria-haspopup="dialog"
+          >
+            <h2 className={styles.dateHeading}>{dateLabel}</h2>
+            <ChevronDownIcon
+              size={14}
+              className={`${styles.dateChevron} ${showCalendar ? styles.dateChevronOpen : ""}`}
+            />
+          </button>
+
+          {showCalendar && (
+            <div
+              className={styles.calendarPopover}
+              role="dialog"
+              aria-label="Choose date"
+            >
+              <MiniCalendar
+                selectedDate={selectedDate}
+                onSelectDate={handleSelectDate}
+                markedDates={markedDates}
+              />
+            </div>
+          )}
+        </div>
 
         <div className={styles.segmented} role="tablist" aria-label="Meeting status">
           <button
@@ -98,8 +202,15 @@ export function MeetingList({
         <div className={styles.subBarLeft}>
           <button
             type="button"
-            className={styles.todayPill}
-            onClick={() => onTabChange("upcoming")}
+            className={`${styles.todayPill} ${!filterByDate ? styles.pillActive : ""}`}
+            onClick={() => setFilterByDate(false)}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            className={`${styles.todayPill} ${filterByDate && isTodaySelected ? styles.pillActive : ""}`}
+            onClick={handleTodayClick}
           >
             Today
           </button>
@@ -107,18 +218,18 @@ export function MeetingList({
             <button
               type="button"
               className={styles.arrowBtn}
-              onClick={() => onTabChange("recent")}
-              aria-label="Previous / Recent meetings"
-              title="Recent meetings"
+              onClick={() => handleStepDay(-1)}
+              aria-label="Previous day"
+              title="Previous day"
             >
               <ChevronLeftIcon size={14} />
             </button>
             <button
               type="button"
               className={styles.arrowBtnBlue}
-              onClick={() => onTabChange("upcoming")}
-              aria-label="Next / Upcoming meetings"
-              title="Upcoming meetings"
+              onClick={() => handleStepDay(1)}
+              aria-label="Next day"
+              title="Next day"
             >
               <ChevronRightIcon size={14} />
             </button>
@@ -138,7 +249,18 @@ export function MeetingList({
 
       <div className={styles.body}>
         {meetings.length === 0 ? (
-          <div className={styles.emptyState}>{emptyMessage}</div>
+          <div className={styles.emptyState}>
+            <p>{emptyMessage}</p>
+            {filterByDate && tabMeetings.length > 0 && (
+              <button
+                type="button"
+                className={styles.showAllLink}
+                onClick={() => setFilterByDate(false)}
+              >
+                Show all {activeTab} meetings ({tabMeetings.length})
+              </button>
+            )}
+          </div>
         ) : (
           <div className={styles.list}>
             {meetings.map((meeting) => {
