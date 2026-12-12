@@ -10,7 +10,7 @@ import {
   type RemoteParticipant,
 } from "livekit-client";
 import { WEBSOCKET_BASE_URL, normalizeParticipant } from "@/lib/api";
-import type { Participant, WSMessage } from "@/types/meeting";
+import type { Meeting, MeetingChatMessage, MeetingReaction, Participant, WSMessage } from "@/types/meeting";
 
 export interface UseWebRTCOptions {
   meetingCode: string;
@@ -28,6 +28,10 @@ export interface UseWebRTCOptions {
   onMovedToWaitingRoom?: () => void;
   onRemoved?: (reason?: string) => void;
   onMeetingEnded?: () => void;
+  onChatMessage?: (message: MeetingChatMessage) => void;
+  onChatError?: (code: string, message: string) => void;
+  onReaction?: (reaction: MeetingReaction) => void;
+  onMeetingSettingsUpdated?: (settings: Partial<Meeting>) => void;
 }
 
 export interface UseWebRTCReturn {
@@ -38,6 +42,8 @@ export interface UseWebRTCReturn {
   setInitialParticipants: (list: Participant[]) => void;
   replaceVideoTrack: (newTrack: MediaStreamTrack | null) => Promise<void>;
   disconnect: () => void;
+  sendChatMessage: (body: string, recipientParticipantId: string | null) => boolean;
+  sendReaction: (emoji: string) => boolean;
 }
 
 function getIceServers(): RTCIceServer[] {
@@ -79,6 +85,10 @@ export function useWebRTC({
   onMovedToWaitingRoom,
   onRemoved,
   onMeetingEnded,
+  onChatMessage,
+  onChatError,
+  onReaction,
+  onMeetingSettingsUpdated,
 }: UseWebRTCOptions): UseWebRTCReturn {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
@@ -100,8 +110,8 @@ export function useWebRTC({
   const reconnectAttemptRef = useRef(0);
 
   // Keep latest callbacks in refs so WS listeners never go stale
-  const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded });
-  callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded };
+  const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated });
+  callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated };
 
   const syncLocalTracksToRoom = useCallback(async (room: Room, stream: MediaStream | null) => {
     if (!stream || room.state !== ConnectionState.Connected) return;
@@ -241,6 +251,24 @@ export function useWebRTC({
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(msg));
     }
+  }, []);
+
+  const sendChatMessage = useCallback((body: string, recipientParticipantId: string | null) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({
+      type: "chat-message",
+      body,
+      recipient_participant_id: recipientParticipantId,
+    }));
+    return true;
+  }, []);
+
+  const sendReaction = useCallback((emoji: string) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({ type: "reaction", emoji }));
+    return true;
   }, []);
 
 
@@ -472,6 +500,41 @@ export function useWebRTC({
             break;
           }
           case "pong": {
+            break;
+          }
+          case "chat-message": {
+            if (msg.message && typeof msg.message === "object") {
+              callbacksRef.current.onChatMessage?.(msg.message);
+            }
+            break;
+          }
+          case "chat-error": {
+            callbacksRef.current.onChatError?.(
+              msg.code ?? "chat_error",
+              typeof msg.message === "string" ? msg.message : "Unable to send chat message."
+            );
+            break;
+          }
+          case "reaction": {
+            if (msg.id && msg.emoji && msg.sender_participant_id && msg.sender_name) {
+              callbacksRef.current.onReaction?.({
+                id: msg.id,
+                emoji: msg.emoji,
+                sender_participant_id: msg.sender_participant_id,
+                sender_name: msg.sender_name,
+              });
+            }
+            break;
+          }
+          case "meeting-settings-updated": {
+            callbacksRef.current.onMeetingSettingsUpdated?.({
+              waiting_room: msg.waiting_room,
+              is_locked: msg.is_locked,
+              participants_can_unmute: msg.participants_can_unmute,
+              participants_can_start_video: msg.participants_can_start_video,
+              participants_can_chat: msg.participants_can_chat,
+              participants_can_rename_self: msg.participants_can_rename_self,
+            });
             break;
           }
           case "peers": {
@@ -764,5 +827,7 @@ export function useWebRTC({
     setInitialParticipants,
     replaceVideoTrack,
     disconnect,
+    sendChatMessage,
+    sendReaction,
   };
 }

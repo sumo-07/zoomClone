@@ -29,12 +29,20 @@ class Meeting(Base):
     invitees: Mapped[str | None] = mapped_column(Text, nullable=True)
     passcode: Mapped[str | None] = mapped_column(String(32), nullable=True)
     waiting_room: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    participants_can_unmute: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    participants_can_start_video: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    participants_can_chat: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    participants_can_rename_self: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     host_video: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     participant_video: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     audio_type: Mapped[str] = mapped_column(String(24), nullable=False, default="computer")
     join_before_host_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     mute_on_entry: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     record_locally: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    chat_permission: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="everyone_publicly_and_privately"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )
@@ -43,6 +51,7 @@ class Meeting(Base):
 
     host = relationship("User", back_populates="hosted_meetings")
     participants = relationship("Participant", back_populates="meeting", cascade="all, delete-orphan")
+    chat_messages = relationship("ChatMessage", back_populates="meeting", cascade="all, delete-orphan")
 
     @property
     def requires_passcode(self) -> bool:

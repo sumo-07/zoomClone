@@ -3,12 +3,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWebRTC } from "@/hooks/useWebRTC";
-import { endMeeting, getWaitingRoom, leaveMeeting, reportParticipant, updateControls } from "@/lib/api";
+import { endMeeting, getMeetingChatHistory, getWaitingRoom, leaveMeeting, updateControls } from "@/lib/api";
 import type { UseMediaStreamReturn } from "@/hooks/useMediaStream";
-import type { Meeting, Participant } from "@/types/meeting";
+import type { Meeting, MeetingChatMessage, MeetingReaction, Participant } from "@/types/meeting";
 import { ControlBar } from "./ControlBar";
 import { MeetingTopBar, type VideoViewMode } from "./MeetingTopBar";
 import { ParticipantsSidebar } from "./ParticipantsSidebar";
+import { MeetingChatPanel } from "./MeetingChatPanel";
+import { FloatingReactions } from "./FloatingReactions";
 import { VideoGrid } from "./VideoGrid";
 import { CloseIcon } from "@/components/Icons";
 import styles from "./MeetingRoom.module.css";
@@ -34,8 +36,25 @@ export function MeetingRoom({
 }: MeetingRoomProps) {
   const router = useRouter();
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [chatTargetForOpen, setChatTargetForOpen] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<MeetingChatMessage[]>([]);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
+  const [chatLoadError, setChatLoadError] = useState<string | null>(null);
+  const [chatHistoryOffset, setChatHistoryOffset] = useState(0);
+  const [hasMoreChatHistory, setHasMoreChatHistory] = useState(false);
+  const [isLoadingOlderChat, setIsLoadingOlderChat] = useState(false);
+  const [activeReactions, setActiveReactions] = useState<Array<MeetingReaction & { position: number }>>([]);
   const [askStartVideoOpen, setAskStartVideoOpen] = useState(false);
   const [isLocalHost, setIsLocalHost] = useState(localParticipant.is_host);
+  const [meetingSettings, setMeetingSettings] = useState(() => ({
+    waitingRoom: Boolean(meeting.waiting_room),
+    locked: Boolean(meeting.is_locked),
+    participantsCanUnmute: meeting.participants_can_unmute !== false,
+    participantsCanStartVideo: meeting.participants_can_start_video !== false,
+    participantsCanChat: meeting.participants_can_chat !== false,
+    participantsCanRenameSelf: meeting.participants_can_rename_self !== false,
+  }));
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [terminationNotice, setTerminationNotice] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<VideoViewMode>("gallery");
@@ -49,6 +68,51 @@ export function MeetingRoom({
   const [waitingNotifications, setWaitingNotifications] = useState<Participant[]>([]);
   const seenWaitingIdsRef = useRef<Set<string> | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatPopoutChannelRef = useRef<BroadcastChannel | null>(null);
+  const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const reactionPositionRef = useRef(0);
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = isChatOpen;
+
+  const mergeChatMessages = useCallback((messages: MeetingChatMessage[]) => {
+    setChatMessages((current) => {
+      const byId = new Map(current.map((message) => [message.id, message]));
+      messages.forEach((message) => byId.set(message.id, message));
+      return Array.from(byId.values()).sort(
+        (left, right) => Date.parse(left.created_at) - Date.parse(right.created_at),
+      );
+    });
+  }, []);
+
+  const handleChatMessage = useCallback((message: MeetingChatMessage) => {
+    mergeChatMessages([message]);
+    if (!chatOpenRef.current) setChatUnreadCount((count) => count + 1);
+  }, [mergeChatMessages]);
+
+  const handleChatError = useCallback((_code: string, message: string) => {
+    setChatLoadError(message);
+  }, []);
+
+  const handleReaction = useCallback((reaction: MeetingReaction) => {
+    const positionedReaction = { ...reaction, position: reactionPositionRef.current++ % 6 };
+    setActiveReactions((current) => [...current.slice(-19), positionedReaction]);
+    const timer = setTimeout(() => {
+      setActiveReactions((current) => current.filter((item) => item.id !== reaction.id));
+      reactionTimersRef.current.delete(reaction.id);
+    }, 3000);
+    reactionTimersRef.current.set(reaction.id, timer);
+  }, []);
+
+  const handleMeetingSettingsUpdated = useCallback((settings: Partial<Meeting>) => {
+    setMeetingSettings((current) => ({
+      waitingRoom: settings.waiting_room ?? current.waitingRoom,
+      locked: settings.is_locked ?? current.locked,
+      participantsCanUnmute: settings.participants_can_unmute ?? current.participantsCanUnmute,
+      participantsCanStartVideo: settings.participants_can_start_video ?? current.participantsCanStartVideo,
+      participantsCanChat: settings.participants_can_chat ?? current.participantsCanChat,
+      participantsCanRenameSelf: settings.participants_can_rename_self ?? current.participantsCanRenameSelf,
+    }));
+  }, []);
 
   const handleForceMute = useCallback(() => {
     media.setMutedState(true);
@@ -94,6 +158,8 @@ export function MeetingRoom({
     setInitialParticipants,
     replaceVideoTrack,
     disconnect,
+    sendChatMessage,
+    sendReaction,
   } = useWebRTC({
     meetingCode: meeting.code,
     participantId: localParticipant.id,
@@ -110,7 +176,91 @@ export function MeetingRoom({
     onMovedToWaitingRoom,
     onRemoved: handleRemoved,
     onMeetingEnded: handleMeetingEnded,
+    onChatMessage: handleChatMessage,
+    onChatError: handleChatError,
+    onReaction: handleReaction,
+    onMeetingSettingsUpdated: handleMeetingSettingsUpdated,
   });
+
+  useEffect(() => () => {
+    reactionTimersRef.current.forEach((timer) => clearTimeout(timer));
+    reactionTimersRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    if (!isChatOpen || !isConnected) return;
+    let cancelled = false;
+    setChatLoadError(null);
+    void getMeetingChatHistory(meeting.code, localParticipant.id).then((response) => {
+      if (!cancelled) {
+        mergeChatMessages(response.messages);
+        setChatHistoryOffset(response.offset + response.messages.length);
+        setHasMoreChatHistory(response.has_more);
+      }
+    }).catch((error: unknown) => {
+      if (!cancelled) setChatLoadError(error instanceof Error ? error.message : "Unable to load meeting chat.");
+    });
+    return () => { cancelled = true; };
+  }, [isChatOpen, isConnected, localParticipant.id, meeting.code, mergeChatMessages]);
+
+  useEffect(() => {
+    if (isChatOpen) setChatUnreadCount(0);
+  }, [isChatOpen]);
+
+  const handlePopOutChat = () => {
+    if (typeof BroadcastChannel === "undefined") {
+      setChatLoadError("This browser does not support a shared chat pop-out.");
+      return;
+    }
+    if (chatPopoutChannelRef.current) {
+      window.open("/meeting-chat-popout?channel=" + encodeURIComponent(chatPopoutChannelRef.current.name), "zoom-meeting-chat", "popup,width=420,height=720");
+      return;
+    }
+    const channelId = `zoom-meeting-chat-${crypto.randomUUID()}`;
+    const channel = new BroadcastChannel(channelId);
+    chatPopoutChannelRef.current = channel;
+    channel.onmessage = (event: MessageEvent<{ type?: string; body?: string; recipientId?: string | null }>) => {
+      if (event.data?.type === "ready") {
+        channel.postMessage({ type: "state", payload: {
+          meetingTitle: meeting.title,
+          meetingCode: meeting.code,
+          messages: chatMessages,
+          participants: displayParticipants,
+          localParticipantId: localParticipant.id,
+          localParticipantName: localParticipant.name,
+          isConnected,
+          canChat: isLocalHost || meetingSettings.participantsCanChat,
+          loadError: chatLoadError,
+        } });
+      } else if (event.data?.type === "send" && typeof event.data.body === "string") {
+        if (!sendChatMessage(event.data.body, event.data.recipientId ?? null)) {
+          setChatLoadError("Reconnecting to the meeting. Try sending again shortly.");
+        }
+      } else if (event.data?.type === "retry-history") {
+        void getMeetingChatHistory(meeting.code, localParticipant.id).then((response) => {
+          mergeChatMessages(response.messages);
+          setChatLoadError(null);
+        }).catch((error: unknown) => {
+          setChatLoadError(error instanceof Error ? error.message : "Unable to load meeting chat.");
+        });
+      } else if (event.data?.type === "popout-close") {
+        channel.close();
+        chatPopoutChannelRef.current = null;
+      }
+    };
+    setIsChatOpen(true);
+    const popup = window.open(`/meeting-chat-popout?channel=${encodeURIComponent(channelId)}`, "zoom-meeting-chat", "popup,width=420,height=720");
+    if (!popup) {
+      channel.close();
+      chatPopoutChannelRef.current = null;
+      setChatLoadError("The browser blocked the chat pop-out window. Allow pop-ups and try again.");
+    }
+  };
+
+  useEffect(() => () => {
+    chatPopoutChannelRef.current?.close();
+    chatPopoutChannelRef.current = null;
+  }, []);
 
   useEffect(() => {
     setInitialParticipants(initialParticipants);
@@ -197,7 +347,25 @@ export function MeetingRoom({
         ...mergedParticipants,
       ];
 
+  const chatParticipantsDependency = JSON.stringify(displayParticipants);
+  useEffect(() => {
+    const channel = chatPopoutChannelRef.current;
+    if (!channel) return;
+    channel.postMessage({ type: "state", payload: {
+      meetingTitle: meeting.title,
+      meetingCode: meeting.code,
+      messages: chatMessages,
+      participants: JSON.parse(chatParticipantsDependency) as Participant[],
+      localParticipantId: localParticipant.id,
+      localParticipantName: localParticipant.name,
+      isConnected,
+      canChat: isLocalHost || meetingSettings.participantsCanChat,
+      loadError: chatLoadError,
+    } });
+  }, [meeting.title, meeting.code, chatMessages, chatParticipantsDependency, localParticipant.id, localParticipant.name, isConnected, isLocalHost, meetingSettings.participantsCanChat, chatLoadError]);
+
   const handleToggleMic = async () => {
+    if (!isLocalHost && media.isMuted && !meetingSettings.participantsCanUnmute) return;
     if (!media.hasAudioTrack) {
       if (!(await media.enableMicrophone())) return;
       try {
@@ -218,6 +386,7 @@ export function MeetingRoom({
   };
 
   const handleToggleCamera = async () => {
+    if (!isLocalHost && media.isCameraOff && !meetingSettings.participantsCanStartVideo) return;
     if (!media.hasVideoTrack) {
       if (!(await media.enableCamera())) return;
       try {
@@ -234,6 +403,40 @@ export function MeetingRoom({
       });
     } catch {
       // Non-fatal
+    }
+  };
+
+  const handleMeetingSettingChange = async (
+    action: "set_waiting_room" | "set_meeting_lock" | "set_participant_permission",
+    enabled: boolean,
+    permissionKey?: "unmute_self" | "start_video" | "chat" | "rename_self",
+  ) => {
+    try {
+      await updateControls(meeting.code, localParticipant.id, {
+        action,
+        enabled,
+        ...(permissionKey ? { permission_key: permissionKey } : {}),
+      });
+      setMeetingSettings((current) => {
+        if (action === "set_waiting_room") return { ...current, waitingRoom: enabled };
+        if (action === "set_meeting_lock") return { ...current, locked: enabled };
+        const setting = {
+          unmute_self: "participantsCanUnmute",
+          start_video: "participantsCanStartVideo",
+          chat: "participantsCanChat",
+          rename_self: "participantsCanRenameSelf",
+        }[permissionKey ?? "chat"];
+        return { ...current, [setting]: enabled };
+      });
+      if (action === "set_waiting_room" && !enabled) await refreshWaitingParticipants();
+    } catch (error) {
+      setChatLoadError(error instanceof Error ? error.message : "Unable to update meeting settings.");
+    }
+  };
+
+  const handleTurnAllParticipantPermissionsOff = async () => {
+    for (const key of ["unmute_self", "start_video", "chat", "rename_self"] as const) {
+      await handleMeetingSettingChange("set_participant_permission", false, key);
     }
   };
 
@@ -378,6 +581,7 @@ export function MeetingRoom({
 
   const keepControlsOpen =
     isParticipantsOpen ||
+    isChatOpen ||
     topPopoverOpen ||
     barPopoverOpen ||
     isReconnecting ||
@@ -451,6 +655,7 @@ export function MeetingRoom({
       />
 
       <div className={styles.stage}>
+        <FloatingReactions reactions={activeReactions} />
         {waitingNotifications[0] && isLocalHost && (
           <div className={`${styles.waitingToast} ${isParticipantsOpen ? styles.waitingToastWithSidebar : ""}`} role="status" aria-live="polite">
             <span className={styles.waitingToastText}>{waitingNotifications[0].name} entered the waiting room</span>
@@ -516,6 +721,9 @@ export function MeetingRoom({
             localParticipantId={localParticipant.id}
             pinnedParticipantIds={pinnedIds}
             isLocalHost={isLocalHost}
+            canUnmuteSelf={meetingSettings.participantsCanUnmute}
+            canStartVideo={meetingSettings.participantsCanStartVideo}
+            canRenameSelf={meetingSettings.participantsCanRenameSelf}
             onClose={() => setIsParticipantsOpen(false)}
             onToggleParticipantMic={handleHostToggleParticipantMic}
             onToggleParticipantCamera={handleHostToggleParticipantCamera}
@@ -526,12 +734,65 @@ export function MeetingRoom({
             onRenameParticipant={handleHostRename}
             onToggleMultiPin={handleToggleMultiPin}
             onTogglePin={handleTogglePin}
-            onReportParticipant={(participantId, reason, details) => reportParticipant(meeting.code, localParticipant.id, { target_participant_id: participantId, reason, details })}
+            onOpenPrivateChat={(participantId) => {
+              setChatTargetForOpen(participantId);
+              setIsChatOpen(true);
+            }}
             onMuteAll={handleHostMuteAll}
             onAdmitParticipant={(participantId) => void handleWaitingRoomAction("admit", participantId)}
             onDenyParticipant={(participantId) => void handleWaitingRoomAction("deny", participantId)}
             onToggleSelfMic={() => void handleToggleMic()}
             onToggleSelfCamera={() => void handleToggleCamera()}
+          />
+        )}
+
+        {isChatOpen && (
+          <MeetingChatPanel
+            meetingTitle={meeting.title}
+            meetingCode={meeting.code}
+            messages={chatMessages}
+            participants={displayParticipants}
+            localParticipantId={localParticipant.id}
+            localParticipantName={localParticipant.name}
+            initialRecipientId={chatTargetForOpen}
+            isConnected={isConnected}
+            canChat={isLocalHost || meetingSettings.participantsCanChat}
+            loadError={chatLoadError}
+            onSendMessage={(body, recipientId) => {
+              setChatLoadError(null);
+              if (!sendChatMessage(body, recipientId)) {
+                setChatLoadError("Reconnecting to the meeting. Try sending again shortly.");
+              }
+            }}
+            onRetryHistory={() => {
+              if (!isConnected) return;
+              void getMeetingChatHistory(meeting.code, localParticipant.id).then((response) => {
+                mergeChatMessages(response.messages);
+                setChatHistoryOffset(response.offset + response.messages.length);
+                setHasMoreChatHistory(response.has_more);
+                setChatLoadError(null);
+              }).catch((error: unknown) => {
+                setChatLoadError(error instanceof Error ? error.message : "Unable to load meeting chat.");
+              });
+            }}
+            onPopOut={handlePopOutChat}
+            onLoadOlder={() => {
+              if (isLoadingOlderChat || !hasMoreChatHistory) return;
+              setIsLoadingOlderChat(true);
+              void getMeetingChatHistory(meeting.code, localParticipant.id, 50, chatHistoryOffset)
+                .then((response) => {
+                  mergeChatMessages(response.messages);
+                  setChatHistoryOffset(response.offset + response.messages.length);
+                  setHasMoreChatHistory(response.has_more);
+                })
+                .catch((error: unknown) => {
+                  setChatLoadError(error instanceof Error ? error.message : "Unable to load earlier messages.");
+                })
+                .finally(() => setIsLoadingOlderChat(false));
+            }}
+            hasMore={hasMoreChatHistory}
+            isLoadingOlder={isLoadingOlderChat}
+            onClose={() => { setIsChatOpen(false); setChatTargetForOpen(null); }}
           />
         )}
       </div>
@@ -542,6 +803,20 @@ export function MeetingRoom({
         isCameraOff={media.isCameraOff}
         isScreenSharing={media.isScreenSharing}
         isParticipantsOpen={isParticipantsOpen}
+        isChatOpen={isChatOpen}
+        chatUnreadCount={chatUnreadCount}
+        audioInputDevices={media.audioInputDevices}
+        videoInputDevices={media.videoInputDevices}
+        selectedAudioDeviceId={media.selectedAudioDeviceId}
+        selectedVideoDeviceId={media.selectedVideoDeviceId}
+        isWaitingRoomEnabled={meetingSettings.waitingRoom}
+        isMeetingLocked={meetingSettings.locked}
+        participantPermissions={{
+          unmute_self: meetingSettings.participantsCanUnmute,
+          start_video: meetingSettings.participantsCanStartVideo,
+          chat: meetingSettings.participantsCanChat,
+          rename_self: meetingSettings.participantsCanRenameSelf,
+        }}
         participantCount={displayParticipants.length + (isLocalHost ? waitingParticipants.length : 0)}
         isHost={isLocalHost}
         isVisible={effectiveControlsVisible}
@@ -553,6 +828,22 @@ export function MeetingRoom({
         onToggleMic={handleToggleMic}
         onToggleCamera={handleToggleCamera}
         onToggleParticipants={() => setIsParticipantsOpen((o) => !o)}
+        onToggleChat={() => {
+          if (isChatOpen) {
+            setIsChatOpen(false);
+            setChatTargetForOpen(null);
+          } else {
+            setChatTargetForOpen(null);
+            setIsChatOpen(true);
+          }
+        }}
+        onSendReaction={(emoji) => {
+          sendReaction(emoji);
+        }}
+        onSelectAudioInput={(deviceId) => { void media.selectAudioInput(deviceId); }}
+        onSelectVideoInput={(deviceId) => { void media.selectVideoInput(deviceId); }}
+        onChangeMeetingSetting={(action, enabled, permissionKey) => { void handleMeetingSettingChange(action, enabled, permissionKey); }}
+        onTurnAllParticipantPermissionsOff={() => { void handleTurnAllParticipantPermissionsOff(); }}
         onToggleScreenShare={handleToggleScreenShare}
         onMuteAll={handleHostMuteAll}
         onLeaveMeeting={handleLeave}

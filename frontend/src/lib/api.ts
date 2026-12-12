@@ -4,6 +4,7 @@ import type {
   JoinMeetingRequest,
   JoinMeetingResponse,
   Meeting,
+  ChatHistoryResponse,
   MeetingStatus,
   Participant,
   WaitingRoomStatus,
@@ -40,6 +41,11 @@ interface RawMeeting {
   restart_expires_at?: string | null;
   can_restart?: boolean;
   waiting_room?: boolean;
+  is_locked?: boolean;
+  participants_can_unmute?: boolean;
+  participants_can_start_video?: boolean;
+  participants_can_chat?: boolean;
+  participants_can_rename_self?: boolean;
   host_video?: boolean;
   participant_video?: boolean;
   audio_type?: string;
@@ -96,6 +102,11 @@ function normalizeMeeting(raw: RawMeeting): Meeting {
     restart_expires_at: raw.restart_expires_at ?? null,
     can_restart: raw.can_restart,
     waiting_room: raw.waiting_room,
+    is_locked: raw.is_locked,
+    participants_can_unmute: raw.participants_can_unmute,
+    participants_can_start_video: raw.participants_can_start_video,
+    participants_can_chat: raw.participants_can_chat,
+    participants_can_rename_self: raw.participants_can_rename_self,
     host_video: raw.host_video,
     participant_video: raw.participant_video,
     audio_type: raw.audio_type,
@@ -229,6 +240,18 @@ export function signUp(name: string, email: string, password: string, passwordCo
 
 export function signOut(): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+}
+
+export function getMeetingChatHistory(
+  code: string,
+  participantId: string,
+  limit = 50,
+  offset = 0,
+): Promise<ChatHistoryResponse> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  return request<ChatHistoryResponse>(`/api/meetings/${encodeURIComponent(code)}/chat?${query}`, {
+    headers: { "X-Participant-Id": participantId },
+  });
 }
 
 export async function listMeetings(): Promise<Meeting[]> {

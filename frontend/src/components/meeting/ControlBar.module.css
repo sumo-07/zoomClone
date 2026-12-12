@@ -55,6 +55,133 @@
   background-color: rgba(35, 197, 94, 0.18);
 }
 
+.chatBtn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 64px;
+  height: 48px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: inherit;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.chatBtn:hover,
+.chatBtnActive {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.chatIconWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.chatUnreadBadge {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e02828;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.reactionWrap {
+  position: relative;
+}
+
+.reactBtn {
+  display: flex;
+  min-width: 64px;
+  height: 48px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: inherit;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.reactBtn svg {
+  width: 21px;
+  height: 21px;
+}
+
+.reactBtn:hover,
+.reactBtnActive {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.reactionPicker {
+  position: absolute;
+  bottom: 54px;
+  left: 50%;
+  z-index: 65;
+  width: 342px;
+  padding: 9px;
+  transform: translateX(-50%);
+  border: 1px solid #2e3032;
+  border-radius: 14px;
+  background: #050505;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 42%);
+}
+
+.reactionRow,
+.quickReactionRow {
+  display: grid;
+  gap: 4px;
+}
+
+.reactionRow {
+  grid-template-columns: repeat(6, 1fr);
+  margin-bottom: 7px;
+}
+
+.quickReactionRow {
+  grid-template-columns: repeat(4, 1fr);
+  padding-top: 7px;
+  border-top: 1px solid #414346;
+}
+
+.reactionRow button,
+.quickReactionRow button {
+  display: grid;
+  height: 39px;
+  place-items: center;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font-size: 23px;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.quickReactionRow button {
+  height: 38px;
+  background: #202123;
+  font-size: 18px;
+}
+
+.reactionRow button:hover,
+.quickReactionRow button:hover,
+.reactionRow button:focus-visible,
+.quickReactionRow button:focus-visible {
+  outline: 0;
+  background: #343638;
+  transform: scale(1.06);
+}
+
 .splitMain {
   position: relative;
   display: flex;
@@ -282,6 +409,199 @@
   color: var(--text-on-dark-muted);
 }
 
+.devicePopover {
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(520px, 68dvh);
+  overflow-y: auto;
+  padding: 9px 10px;
+  background: #050505;
+}
+
+.devicePopover .popoverItem {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}
+
+.devicePopover .popoverItem span {
+  overflow-wrap: anywhere;
+}
+
+.hostPopover {
+  position: absolute;
+  right: -6px;
+  bottom: 54px;
+  z-index: 70;
+  width: 416px;
+  max-width: calc(100vw - 20px);
+  max-height: min(82dvh, 760px);
+  overflow-y: auto;
+  padding: 0 10px 10px;
+  border: 1px solid #303236;
+  border-radius: 16px;
+  background: #1d1e20;
+  color: #f4f5f6;
+  box-shadow: 0 12px 35px rgb(0 0 0 / 45%);
+}
+
+.hostPopoverHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  height: 54px;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid #35373a;
+  background: #1d1e20;
+  font-size: 15px;
+}
+
+.hostPopoverHeader button {
+  position: absolute;
+  right: 6px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 6px;
+  color: #d0d2d4;
+}
+
+.hostPopoverHeader button:hover {
+  background: #36383b;
+}
+
+.hostSectionTitle {
+  color: #9da1a6;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.hostPopover > .hostSectionTitle {
+  padding: 14px 10px 7px;
+}
+
+.hostSettingRow,
+.permissionRow {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: #f1f2f3;
+  font-size: 14px;
+  text-align: left;
+}
+
+.hostSettingRow:hover,
+.permissionRow:hover {
+  background: #292a2c;
+}
+
+.hostSettingRow .switchTrack {
+  margin-left: auto;
+}
+
+.hostSectionDivider {
+  height: 1px;
+  margin: 5px 0;
+  background: #383a3d;
+}
+
+.permissionsHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 2px 3px 2px 10px;
+}
+
+.turnAllOff {
+  min-height: 29px;
+  padding: 0 10px;
+  border: 1px solid #676b70;
+  border-radius: 7px;
+  color: #f1f2f3;
+  font-size: 12px;
+}
+
+.turnAllOff:hover {
+  background: #343638;
+}
+
+.permissionRow {
+  min-height: 43px;
+}
+
+.permissionIcon {
+  display: inline-flex;
+  width: 18px;
+  align-items: center;
+  justify-content: center;
+  color: #e0e3e7;
+  font-size: 17px;
+}
+
+.permissionLabel {
+  flex: 1;
+}
+
+.switchTrack {
+  display: inline-flex;
+  width: 44px;
+  height: 24px;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: #56595d;
+  transition: background-color 150ms ease;
+}
+
+.switchTrack > span {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 150ms ease;
+}
+
+.switchOn {
+  background: #0e72ed;
+}
+
+.switchOn > span {
+  transform: translateX(20px);
+}
+
+.hostAction,
+.hostEndAction {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: #eceef0;
+  font-size: 13px;
+  text-align: left;
+}
+
+.hostAction:hover {
+  background: #303235;
+}
+
+.hostEndAction {
+  color: #ff7777;
+}
+
+.hostEndAction:hover {
+  background: #3a2424;
+}
+
 .popoverBtnDanger {
   width: 100%;
   height: 34px;
@@ -400,7 +720,9 @@
   }
 
   .hostToolsBtn,
-  .moreBtn {
+  .moreBtn,
+  .chatBtn,
+  .reactBtn {
     min-width: 38px;
     padding: 0 2px;
   }
@@ -424,6 +746,23 @@
     width: min(228px, calc(100vw - 16px));
     min-width: 0;
   }
+
+  .reactionPicker {
+    position: fixed;
+    right: 8px;
+    bottom: 58px;
+    left: auto;
+    width: min(342px, calc(100vw - 16px));
+    transform: none;
+  }
+
+  .hostPopover {
+    position: fixed;
+    right: 8px;
+    bottom: 58px;
+    width: min(416px, calc(100vw - 16px));
+    max-width: none;
+  }
 }
 
 @media (max-width: 360px) {
@@ -436,7 +775,9 @@
   .splitMainParticipants,
   .splitMainShare,
   .hostToolsBtn,
-  .moreBtn {
+  .moreBtn,
+  .chatBtn,
+  .reactBtn {
     min-width: 34px;
   }
 

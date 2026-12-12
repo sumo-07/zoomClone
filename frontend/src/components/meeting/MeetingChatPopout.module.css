@@ -1,0 +1,16 @@
+.popoutPage {
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: #1f2022;
+}
+
+.waiting {
+  display: grid;
+  width: 100%;
+  height: 100dvh;
+  place-items: center;
+  background: #1f2022;
+  color: #f1f2f3;
+  font: 14px Arial, sans-serif;
+}
