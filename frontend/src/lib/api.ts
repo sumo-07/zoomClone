@@ -59,6 +59,7 @@ interface RawMeeting {
   scheduled_at?: string | null;
   duration_minutes?: number | null;
   status: string;
+  is_instant?: boolean;
   created_at?: string;
   ended_at?: string | null;
   participant_count?: number;
@@ -121,6 +122,7 @@ function normalizeMeeting(raw: RawMeeting): Meeting {
     scheduled_at: raw.scheduled_at ?? null,
     duration_minutes: raw.duration_minutes ?? undefined,
     status: normalizeStatus(raw.status),
+    is_instant: Boolean(raw.is_instant),
     created_at: raw.created_at,
     ended_at: raw.ended_at ?? null,
     participant_count: raw.participant_count,

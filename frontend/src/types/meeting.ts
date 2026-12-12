@@ -35,6 +35,7 @@ export interface Meeting {
   scheduled_at?: string | null;
   duration_minutes?: number;
   status: MeetingStatus;
+  is_instant?: boolean;
   created_at?: string;
   ended_at?: string | null;
   participant_count?: number;

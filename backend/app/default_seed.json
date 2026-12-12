@@ -125,7 +125,7 @@
       "record_locally": false,
       "chat_permission": "everyone_publicly_and_privately",
       "scheduled_at_offset_seconds": -93983,
-      "created_at_offset_seconds": -383,
+      "created_at_offset_seconds": -97200,
       "ended_at_offset_seconds": -91283,
       "last_started_at_offset_seconds": null
     },
@@ -156,7 +156,7 @@
       "record_locally": false,
       "chat_permission": "everyone_publicly_and_privately",
       "scheduled_at_offset_seconds": -259583,
-      "created_at_offset_seconds": -383,
+      "created_at_offset_seconds": -262800,
       "ended_at_offset_seconds": -257783,
       "last_started_at_offset_seconds": null
     }
