@@ -967,3 +967,60 @@ def test_participant_menu_controls_and_report_flow(client: TestClient):
         headers={"X-Participant-Id": guest_id},
     )
     assert new_host_waiting_room.status_code == 200
+
+
+def test_default_user_host_assignment_and_restart_on_seeded_meeting(client: TestClient):
+    seeded = client.get("/api/meetings").json()["upcoming"][0]
+    code = seeded["meeting_code"]
+
+    # Default user #1 starts the seeded scheduled meeting -> gets host role and meeting goes live
+    first_host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Default User 1", "is_host": True},
+    )
+    assert first_host.status_code == 200
+    first_data = first_host.json()
+    assert first_data["role"] == "host"
+    assert first_data["meeting"]["status"] == "live"
+    first_host_id = first_data["participant_id"]
+
+    # Default user #2 joins the running meeting with is_host=True and no host_token -> downgraded to participant
+    second_user = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Default User 2", "is_host": True},
+    )
+    assert second_user.status_code == 200
+    assert second_user.json()["role"] == "participant"
+
+    # Once Default user #1 ends the meeting, a default user can restart it and become host
+    ended = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": first_host_id},
+        json={"action": "end"},
+    )
+    assert ended.status_code == 200
+
+    restarted = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Default User 1 Again", "is_host": True},
+    )
+    assert restarted.status_code == 200
+    restarted_data = restarted.json()
+    assert restarted_data["role"] == "host"
+    assert restarted_data["meeting"]["status"] == "live"
+    restarted_host_id = restarted_data["participant_id"]
+
+    # Once the active host leaves without ending, another default user can join as host
+    left = client.post(
+        f"/api/meetings/{code}/leave",
+        headers={"X-Participant-Id": restarted_host_id},
+        json={"participant_id": restarted_host_id},
+    )
+    assert left.status_code == 200
+
+    next_host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Default User 3", "is_host": True},
+    )
+    assert next_host.status_code == 200
+    assert next_host.json()["role"] == "host"

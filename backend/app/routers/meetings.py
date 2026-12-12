@@ -379,12 +379,17 @@ def join_meeting(
         and meeting.host_secret
         and secrets.compare_digest(payload.host_token, meeting.host_secret)
     )
-    existing_host = (
+    active_host = (
         db.query(Participant)
-        .filter(Participant.meeting_id == meeting.id, Participant.role == "host")
+        .filter(
+            Participant.meeting_id == meeting.id,
+            Participant.role == "host",
+            Participant.left_at.is_(None),
+            Participant.is_removed.is_(False),
+        )
         .first()
     )
-    is_host = has_valid_host_token or (payload.is_host and existing_host is None)
+    is_host = has_valid_host_token or (payload.is_host and active_host is None)
     existing_participant = None
     if payload.participant_id:
         existing_participant = db.query(Participant).filter(
@@ -410,7 +415,16 @@ def join_meeting(
     now = datetime.now(timezone.utc)
     if _meeting_id_is_expired(db, meeting, now):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
-    if meeting.status == "ended" and not (has_valid_host_token and is_host):
+    can_restart_as_host = (
+        is_host
+        and not meeting.is_instant
+        and meeting_service.can_restart_meeting(meeting, now)
+        and (
+            has_valid_host_token
+            or meeting.host_id == meeting_service.get_or_create_default_host(db).id
+        )
+    )
+    if meeting.status == "ended" and not can_restart_as_host:
         raise HTTPException(
             status_code=status.HTTP_410_GONE, detail="Meeting not found or ended"
         )
