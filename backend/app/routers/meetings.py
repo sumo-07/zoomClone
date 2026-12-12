@@ -524,7 +524,7 @@ async def update_controls(
     if caller is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
     require_participant_token(x_participant_token, x_participant_id, meeting.id)
-    if caller.is_removed or caller.is_waiting:
+    if caller.left_at is not None or caller.is_removed or caller.is_waiting:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active meeting participant required")
 
     action = payload.action
@@ -546,11 +546,6 @@ async def update_controls(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Host privileges required"
         )
-
-    if action in {"set_waiting_room", "set_meeting_lock", "set_participant_permission"} and (
-        caller.left_at is not None or caller.is_removed or caller.is_waiting
-    ):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active host access required")
 
     if action == "set_waiting_room":
         if payload.enabled is None:

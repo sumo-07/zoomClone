@@ -600,13 +600,13 @@ export function MeetingRoom({
   };
 
   const handleEndForAll = async () => {
-    disconnect();
-    media.stopAllTracks();
     try {
       await endMeeting(meeting.code, localParticipant.id, participantToken);
     } catch {
       // Proceed to dashboard
     }
+    disconnect();
+    media.stopAllTracks();
     router.push("/");
   };
 

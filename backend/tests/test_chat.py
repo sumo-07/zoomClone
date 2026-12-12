@@ -159,6 +159,20 @@ def test_controls_reject_a_forged_host_participant_id(client):
     assert client.get(f"/api/meetings/{meeting['meeting_code']}").json()["meeting"]["chat_permission"] == "everyone_publicly_and_privately"
 
 
+def test_departed_host_cannot_use_a_valid_token_to_control_the_meeting(client):
+    meeting, host_id = create_room(client)
+    headers = participant_headers(host_id)
+    left = client.post(f"/api/meetings/{meeting['meeting_code']}/leave", headers=headers)
+    assert left.status_code == 200
+    ended = client.patch(
+        f"/api/meetings/{meeting['meeting_code']}/controls",
+        headers=headers,
+        json={"action": "end"},
+    )
+    assert ended.status_code == 403
+    assert client.get(f"/api/meetings/{meeting['meeting_code']}").status_code == 200
+
+
 def test_waiting_room_leave_and_report_routes_require_the_matching_token(client):
     meeting, host_id = create_room(client)
     guest_id = join_guest(client, meeting["meeting_code"], "Guest")
@@ -402,13 +416,13 @@ def test_message_rate_limit_and_signed_in_host_history_after_meeting(client):
         assert sum(event["type"] == "chat-message" for event in events) == 10
         assert events[-1]["type"] == "chat-error"
         assert events[-1]["code"] == "rate_limit"
-
-    ended = client.patch(
-        f"/api/meetings/{meeting['meeting_code']}/controls",
-        json={"action": "end"},
-        headers=participant_headers(host_id),
-    )
-    assert ended.status_code == 200
+        ended = client.patch(
+            f"/api/meetings/{meeting['meeting_code']}/controls",
+            json={"action": "end"},
+            headers=participant_headers(host_id),
+        )
+        assert ended.status_code == 200
+        assert host_ws.receive_json()["type"] == "meeting-ended"
     history_url = f"/api/meetings/{meeting['meeting_code']}/chat"
     assert client.get(history_url).status_code == 200
     client.post("/api/auth/logout")
