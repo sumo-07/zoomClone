@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckIcon, CloseIcon, CopyIcon, InfoIcon } from "@/components/Icons";
 import { createMeeting, updateMeeting } from "@/lib/api";
-import { copyInviteLink, formatMeetingCode, formatMeetingTimeRange, getMeetingDate, getStoredMeetingPasscode, parseMeetingCodeFromInput } from "@/lib/meeting";
+import { copyInviteLink, formatMeetingCode, formatMeetingTimeRange, getDefaultRecurrenceCount, getMeetingDate, getStoredMeetingPasscode, parseMeetingCodeFromInput } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./DashboardModals.module.css";
 
@@ -12,6 +12,8 @@ interface JoinModalProps {
   onJoin: (code: string, name: string) => void;
   defaultName?: string;
 }
+
+const STANDARD_RECURRENCE_COUNTS = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 52];
 
 function formatLocalDateTime(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -119,6 +121,7 @@ export function ScheduleMeetingModal({
   const [timezoneName, setTimezoneName] = useState("UTC");
   const [recurrence, setRecurrence] = useState<"never" | "daily" | "weekly" | "monthly">("never");
   const [recurrenceCount, setRecurrenceCount] = useState(10);
+  const [hasCustomRecurrenceCount, setHasCustomRecurrenceCount] = useState(false);
   const [invitees, setInvitees] = useState("");
   const [passcode, setPasscode] = useState("");
   const [waitingRoom, setWaitingRoom] = useState(false);
@@ -141,8 +144,15 @@ export function ScheduleMeetingModal({
       setTitle(initialMeeting.title);
       setDescription(initialMeeting.description || "");
       setTimezoneName(initialMeeting.timezone_name || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-      setRecurrence((initialMeeting.recurrence || "never") as typeof recurrence);
-      setRecurrenceCount(initialMeeting.recurrence_count || 1);
+      const initialRecurrence = (initialMeeting.recurrence || "never") as typeof recurrence;
+      const initialCount = initialMeeting.recurrence_count || 1;
+      setRecurrence(initialRecurrence);
+      setRecurrenceCount(initialCount);
+      setHasCustomRecurrenceCount(
+        initialRecurrence !== "never" &&
+          Boolean(start) &&
+          initialCount !== getDefaultRecurrenceCount(initialRecurrence, start as Date)
+      );
       setInvitees(initialMeeting.invitees || "");
       setPasscode(initialMeeting.passcode || getStoredMeetingPasscode(initialMeeting.code) || "");
       setWaitingRoom(Boolean(initialMeeting.waiting_room));
@@ -158,6 +168,7 @@ export function ScheduleMeetingModal({
     if (!initialDate) start.setMinutes(0, 0, 0);
     setScheduledAt(formatLocalDateTime(start));
     setScheduledEnd(formatLocalDateTime(new Date(start.getTime() + 30 * 60_000)));
+    setHasCustomRecurrenceCount(false);
     setTimezoneName(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
     const random = new Uint32Array(1);
     window.crypto.getRandomValues(random);
@@ -224,6 +235,18 @@ export function ScheduleMeetingModal({
     }
   };
 
+  const parsedStartDate = scheduledAt ? new Date(scheduledAt) : new Date();
+  const validStartDate = Number.isNaN(parsedStartDate.getTime()) ? new Date() : parsedStartDate;
+  const defaultRecurrenceCount =
+    recurrence === "never" ? 1 : getDefaultRecurrenceCount(recurrence, validStartDate);
+  const recurrenceCountOptions = Array.from(
+    new Set([
+      ...STANDARD_RECURRENCE_COUNTS,
+      ...(defaultRecurrenceCount >= 2 ? [defaultRecurrenceCount] : []),
+      ...(recurrence !== "never" && recurrenceCount >= 2 ? [recurrenceCount] : []),
+    ])
+  ).sort((a, b) => a - b);
+
   return (
     <div className="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
       <form className={`modalDialog ${styles.scheduleDialog}`} onSubmit={handleSubmit}>
@@ -267,7 +290,23 @@ export function ScheduleMeetingModal({
           <div className={styles.row2}>
             <div className="formGroup">
               <label htmlFor="schedule-start" className="formLabel">Start</label>
-              <input id="schedule-start" type="datetime-local" className="formInput" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} required />
+              <input
+                id="schedule-start"
+                type="datetime-local"
+                className="formInput"
+                value={scheduledAt}
+                onChange={(e) => {
+                  const nextValue = e.target.value;
+                  setScheduledAt(nextValue);
+                  if (recurrence !== "never" && !hasCustomRecurrenceCount) {
+                    const nextStart = new Date(nextValue);
+                    if (!Number.isNaN(nextStart.getTime())) {
+                      setRecurrenceCount(getDefaultRecurrenceCount(recurrence, nextStart));
+                    }
+                  }
+                }}
+                required
+              />
             </div>
             <div className="formGroup">
               <label htmlFor="schedule-end" className="formLabel">End</label>
@@ -289,8 +328,9 @@ export function ScheduleMeetingModal({
                 onChange={(e) => {
                   const next = e.target.value as typeof recurrence;
                   setRecurrence(next);
-                  if (next !== "never" && recurrenceCount < 2) {
-                    setRecurrenceCount(10);
+                  setHasCustomRecurrenceCount(false);
+                  if (next !== "never") {
+                    setRecurrenceCount(getDefaultRecurrenceCount(next, validStartDate));
                   }
                 }}
               >
@@ -302,8 +342,30 @@ export function ScheduleMeetingModal({
           {recurrence !== "never" && (
             <div className="formGroup">
               <label htmlFor="schedule-repeat-count" className="formLabel">Occurrences</label>
-              <select id="schedule-repeat-count" className="formInput" value={recurrenceCount} onChange={(e) => setRecurrenceCount(Number(e.target.value))}>
-                {[2, 3, 4, 5, 6, 8, 10, 12, 20, 52].map((count) => <option key={count} value={count}>{count} meetings</option>)}
+              <select
+                id="schedule-repeat-count"
+                className="formInput"
+                value={recurrenceCount}
+                onChange={(e) => {
+                  setRecurrenceCount(Number(e.target.value));
+                  setHasCustomRecurrenceCount(true);
+                }}
+              >
+                {recurrenceCountOptions.map((count) => {
+                  const isDefault = count === defaultRecurrenceCount;
+                  const suffix = isDefault
+                    ? recurrence === "monthly"
+                      ? validStartDate.getMonth() === 11
+                        ? " (12 months)"
+                        : " (rest of year)"
+                      : " (rest of month)"
+                    : "";
+                  return (
+                    <option key={count} value={count}>
+                      {count} meetings{suffix}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           )}

@@ -288,6 +288,34 @@ function getSeriesKey(meeting: Meeting): string {
   return baseId || meeting.code;
 }
 
+export function getDefaultRecurrenceCount(
+  recurrence: "never" | "daily" | "weekly" | "monthly",
+  startDate: Date
+): number {
+  if (recurrence === "never") return 1;
+  const validDate = Number.isNaN(startDate.getTime()) ? new Date() : startDate;
+  const lastDayOfMonth = new Date(
+    validDate.getFullYear(),
+    validDate.getMonth() + 1,
+    0
+  ).getDate();
+
+  if (recurrence === "daily") {
+    return Math.min(52, Math.max(2, lastDayOfMonth - validDate.getDate() + 1));
+  }
+
+  if (recurrence === "weekly") {
+    return Math.min(
+      52,
+      Math.max(2, Math.floor((lastDayOfMonth - validDate.getDate()) / 7) + 1)
+    );
+  }
+
+  // Monthly: remaining months through December, or 12 when starting in December
+  const remainingMonths = 12 - validDate.getMonth();
+  return remainingMonths < 2 ? 12 : remainingMonths;
+}
+
 /**
  * Expand scheduled/live recurring meetings across [rangeStart, rangeEnd] (inclusive),
  * preserving the original scheduled_at hour/minute and deduplicating by (seriesKey, dateKey).
@@ -304,11 +332,16 @@ export function expandMeetingsForDateRange(
   const result: Meeting[] = [];
   const seen = new Set<string>();
 
-  const pushIfInRange = (meeting: Meeting, occDate: Date, isSynthetic: boolean) => {
+  const pushIfInRange = (
+    meeting: Meeting,
+    occDate: Date,
+    baseDayStart: Date,
+    isSynthetic: boolean
+  ) => {
     const dateKey = toDateKey(occDate);
     const dedupKey = `${getSeriesKey(meeting)}|${dateKey}`;
     if (seen.has(dedupKey)) return;
-    if (occDate < windowStart || occDate > windowEnd) return;
+    if (occDate < baseDayStart || occDate < windowStart || occDate > windowEnd) return;
     seen.add(dedupKey);
     if (!isSynthetic) {
       result.push(meeting);
@@ -325,6 +358,7 @@ export function expandMeetingsForDateRange(
   for (const meeting of meetings) {
     const baseDate = getMeetingDate(meeting);
     if (!baseDate) continue;
+    const baseDayStart = startOfDay(baseDate);
 
     const recurrenceType = (meeting.recurrence_type || meeting.recurrence || "never").toLowerCase();
     const isActiveInstance = /:active$/.test(meeting.id);
@@ -335,7 +369,7 @@ export function expandMeetingsForDateRange(
       !meeting.scheduled_at ||
       (recurrenceType !== "daily" && recurrenceType !== "weekly" && recurrenceType !== "monthly")
     ) {
-      pushIfInRange(meeting, baseDate, false);
+      pushIfInRange(meeting, baseDate, baseDayStart, false);
       continue;
     }
 
@@ -376,7 +410,7 @@ export function expandMeetingsForDateRange(
             generated = maxOccurrences;
             break;
           }
-          pushIfInRange(meeting, occDate, generated > 0);
+          pushIfInRange(meeting, occDate, baseDayStart, generated > 0);
           generated += 1;
           if (generated >= maxOccurrences) break;
         }
@@ -411,7 +445,7 @@ export function expandMeetingsForDateRange(
       }
 
       if (occDate > effectiveEnd) break;
-      pushIfInRange(meeting, occDate, step > 0);
+      pushIfInRange(meeting, occDate, baseDayStart, step > 0);
     }
   }
 
