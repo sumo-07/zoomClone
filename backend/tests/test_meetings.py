@@ -419,6 +419,41 @@ def test_host_can_edit_full_settings_for_the_same_recurring_series(client: TestC
     assert len(occurrences) == 5
 
 
+def test_session_owner_can_edit_scheduled_meeting_without_host_token(client: TestClient):
+    auth = client.post("/api/auth/default")
+    assert auth.status_code == 200
+
+    meetings = client.get("/api/meetings").json()
+    seeded_code = meetings["upcoming"][0]["meeting_code"]
+
+    passcode_res = client.get(f"/api/meetings/{seeded_code}/passcode")
+    assert passcode_res.status_code == 200
+
+    new_start = (datetime.now(timezone.utc) + timedelta(days=4)).replace(microsecond=0)
+    updated = client.put(
+        f"/api/meetings/{seeded_code}",
+        json={
+            "title": "Edited Scheduled Sync",
+            "description": "Updated agenda and timing",
+            "scheduled_at": new_start.isoformat(),
+            "duration_minutes": 45,
+        },
+    )
+    assert updated.status_code == 200
+    body = updated.json()
+    assert body["title"] == "Edited Scheduled Sync"
+    assert body["description"] == "Updated agenda and timing"
+    assert body["duration_minutes"] == 45
+
+    fetched = client.get(f"/api/meetings/{seeded_code}")
+    assert fetched.status_code == 200
+    persisted = fetched.json()["meeting"]
+    assert persisted["title"] == "Edited Scheduled Sync"
+    assert persisted["description"] == "Updated agenda and timing"
+    assert persisted["duration_minutes"] == 45
+    assert datetime.fromisoformat(persisted["scheduled_at"]) == new_start
+
+
 def test_join_validation_and_host_starts_scheduled_meeting(client: TestClient):
     missing = client.post("/api/meetings/0000000000/join", json={"display_name": "Guest"})
     assert missing.status_code == 404

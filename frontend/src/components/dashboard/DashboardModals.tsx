@@ -186,6 +186,11 @@ export function ScheduleMeetingModal({
         setError("Meeting duration cannot be longer than 24 hours.");
         return;
       }
+      const cleanPasscode = passcode.trim();
+      if ((!initialMeeting && !/^\d{6}$/.test(cleanPasscode)) || (cleanPasscode && !/^\d{6}$/.test(cleanPasscode))) {
+        setError("Passcode must be 6 digits.");
+        return;
+      }
       const payload = {
         title: title.trim(),
         description: description.trim() || null,
@@ -196,7 +201,7 @@ export function ScheduleMeetingModal({
         recurrence,
         recurrence_count: recurrence === "never" ? 1 : recurrenceCount,
         invitees: invitees.trim() || null,
-        passcode: passcode.trim() || null,
+        passcode: cleanPasscode || null,
         waiting_room: waitingRoom,
         host_video: hostVideo,
         participant_video: participantVideo,
@@ -305,7 +310,7 @@ export function ScheduleMeetingModal({
               <div className="formGroup">
                 <label htmlFor="schedule-passcode" className="formLabel">Passcode</label>
                 <div className={styles.passcodeControl}>
-                  <input id="schedule-passcode" className="formInput" value={passcode} maxLength={6} inputMode="numeric" pattern="[0-9]{6}" onChange={(e) => setPasscode(e.target.value.replace(/\D/g, "").slice(0, 6))} required aria-describedby="schedule-passcode-help" />
+                  <input id="schedule-passcode" className="formInput" value={passcode} maxLength={6} inputMode="numeric" pattern="[0-9]{6}" onChange={(e) => setPasscode(e.target.value.replace(/\D/g, "").slice(0, 6))} required={!initialMeeting} aria-describedby="schedule-passcode-help" />
                   <span className={styles.passcodeInfoWrap}>
                     <button type="button" className={styles.passcodeInfoButton} aria-label="Passcode information" aria-describedby="schedule-passcode-tooltip">
                       <InfoIcon size={17} />

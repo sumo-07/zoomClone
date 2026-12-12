@@ -107,9 +107,6 @@ export default function DashboardPage() {
     const hostToken = typeof window === "undefined"
       ? null
       : sessionStorage.getItem(`zoom_host_token_${meeting.code}`);
-    if (!hostToken) {
-      throw new Error("Host access is required to remove this meeting. Reopen the browser session that created it.");
-    }
     await deleteMeetingApi(meeting.code, hostToken);
     setMeetings((current) => current.filter((item) => item.code !== meeting.code));
     setSelectedMeeting(null);
