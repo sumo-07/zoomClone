@@ -1,6 +1,6 @@
 .room {
   position: relative;
-  height: 100dvh;
+  height: 100%;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -186,7 +186,7 @@
 }
 
 .endedCard {
-  height: 100dvh;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -223,4 +223,157 @@
   font-size: 14px;
   color: var(--text-on-dark-muted);
   line-height: 1.5;
+}
+
+.pipRoot {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background-color: #1a1a1a;
+  color: #ffffff;
+  overflow: hidden;
+  user-select: none;
+}
+
+.pipVideo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pipVideoMirrored {
+  transform: scaleX(-1);
+}
+
+.pipVideoContain {
+  object-fit: contain;
+  background-color: #0d0d0d;
+}
+
+.pipAvatarWrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #1a1a1a;
+}
+
+.pipAvatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  background-color: #0e71eb;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.pipExitBtn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background-color: rgba(0, 0, 0, 0.56);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast), background-color var(--transition-fast);
+}
+
+.pipExitBtn:hover {
+  background-color: rgba(0, 0, 0, 0.8);
+}
+
+.pipNamePill {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  height: 16px;
+  border-radius: 4px;
+  padding: 0 4px;
+  background-color: rgba(0, 0, 0, 0.56);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 110px;
+  z-index: 2;
+  opacity: 1;
+  transition: opacity var(--transition-fast);
+}
+
+.pipMuteIcon {
+  flex-shrink: 0;
+  color: #ff6b6b;
+}
+
+.pipNameText {
+  font-size: 10px;
+  font-weight: 500;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pipControlsBar {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast);
+}
+
+.pipRoot:hover .pipExitBtn,
+.pipRoot:focus-within .pipExitBtn,
+.pipRoot:hover .pipControlsBar,
+.pipRoot:focus-within .pipControlsBar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pipRoot:hover .pipNamePill,
+.pipRoot:focus-within .pipNamePill {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pipControlBtn {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background-color: rgba(0, 0, 0, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.pipControlBtn:hover {
+  background-color: rgba(0, 0, 0, 0.94);
+}
+
+.pipControlBtnOff {
+  color: #ff6b6b;
 }

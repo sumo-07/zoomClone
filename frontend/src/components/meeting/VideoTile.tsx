@@ -12,12 +12,12 @@ interface VideoTileProps {
   isLocal: boolean;
   compact?: boolean;
   isActiveSpeaker?: boolean;
-  onPin?: () => void;
+  onPin?: (participantId: string) => void;
   isPinned?: boolean;
   onFullscreen?: () => void;
 }
 
-export function VideoTile({
+export const VideoTile = React.memo(function VideoTile({
   participant,
   stream,
   isLocal,
@@ -38,7 +38,7 @@ export function VideoTile({
 
   useEffect(() => {
     const el = videoRef.current;
-    if (el && stream) {
+    if (el && stream && el.srcObject !== stream) {
       el.srcObject = stream;
     }
   }, [stream, showVideo]);
@@ -100,7 +100,7 @@ export function VideoTile({
               aria-pressed={isPinned}
               onClick={(event) => {
                 event.stopPropagation();
-                onPin();
+                onPin(participant.id);
               }}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -141,4 +141,4 @@ export function VideoTile({
       </div>
     </div>
   );
-}
+});

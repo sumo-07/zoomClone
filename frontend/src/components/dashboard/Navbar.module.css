@@ -651,4 +651,19 @@
   .searchTrigger {
     width: 100%;
   }
+  .searchOverlay {
+    padding-top: 64px;
+  }
+  .searchResults {
+    max-height: calc(100dvh - 150px);
+  }
+}
+
+@media (max-height: 720px) {
+  .searchOverlay {
+    padding-top: 64px;
+  }
+  .searchResults {
+    max-height: min(340px, calc(100dvh - 150px));
+  }
 }

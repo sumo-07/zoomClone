@@ -14,7 +14,7 @@ import styles from "./SideRail.module.css";
 export type RailSection = "home" | "chat" | "calendar" | "contacts" | "more";
 
 interface SideRailProps {
-  activeSection: RailSection;
+  activeSection: RailSection | null;
   onSelectSection: (section: RailSection) => void;
   onOpenSettings: () => void;
 }

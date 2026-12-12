@@ -55,6 +55,23 @@ def _get_meeting_or_404(db: Session, code: str) -> Meeting:
     return meeting
 
 
+def _require_meeting_owner_access(
+    meeting: Meeting,
+    identity: tuple[User, str],
+    zoom_session: str | None,
+    x_host_token: str | None,
+) -> None:
+    """Allow an authenticated/default session owner or a caller with the meeting's host token."""
+    if meeting.host_id != identity[0].id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
+    if zoom_session or identity[1] == "default":
+        return
+    if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
+        x_host_token, meeting.host_secret
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+
+
 def _participant_payload(participant: Participant) -> dict:
     return ParticipantOut.model_validate(participant).model_dump(mode="json")
 
@@ -200,17 +217,13 @@ def update_meeting(
     code: str,
     payload: MeetingCreate,
     x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
+    zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
     identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> MeetingOut:
     """Update the schedule and settings for one meeting or its full series."""
     meeting = _get_meeting_or_404(db, code)
-    if meeting.host_id != identity[0].id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
-    if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
-        x_host_token, meeting.host_secret
-    ):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+    _require_meeting_owner_access(meeting, identity, zoom_session, x_host_token)
     if meeting.is_instant or meeting.status != "scheduled":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -253,16 +266,12 @@ def update_meeting(
 def get_meeting_passcode(
     code: str,
     x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
+    zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
     identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> dict[str, str | None]:
     meeting = _get_meeting_or_404(db, code)
-    if meeting.host_id != identity[0].id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
-    if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
-        x_host_token, meeting.host_secret
-    ):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+    _require_meeting_owner_access(meeting, identity, zoom_session, x_host_token)
     return {"passcode": meeting.passcode}
 
 
@@ -322,17 +331,13 @@ def get_waiting_room_status(
 def delete_meeting(
     code: str,
     x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
+    zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
     identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> None:
     """Remove one scheduled or ended meeting after verifying its host token."""
     meeting = _get_meeting_or_404(db, code)
-    if meeting.host_id != identity[0].id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
-    if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
-        x_host_token, meeting.host_secret
-    ):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+    _require_meeting_owner_access(meeting, identity, zoom_session, x_host_token)
     if meeting.status == "live":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

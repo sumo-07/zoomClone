@@ -173,7 +173,7 @@ def test_create_instant_and_scheduled_meetings(client: TestClient):
 
     code = sched_data["meeting_code"]
     token = sched_data["host_token"]
-    assert client.get(f"/api/meetings/{code}/passcode").status_code == 403
+    assert client.get(f"/api/meetings/{code}/passcode").json() == {"passcode": sched_data["passcode"]}
     assert client.get(
         f"/api/meetings/{code}/passcode", headers={"X-Host-Token": token}
     ).json() == {"passcode": sched_data["passcode"]}
@@ -394,14 +394,7 @@ def test_host_can_edit_full_settings_for_the_same_recurring_series(client: TestC
         "mute_on_entry": True,
         "record_locally": True,
     }
-    forbidden = client.put(f"/api/meetings/{code}", json=changes)
-    assert forbidden.status_code == 403
-
-    updated = client.put(
-        f"/api/meetings/{code}",
-        headers={"X-Host-Token": token},
-        json=changes,
-    )
+    updated = client.put(f"/api/meetings/{code}", json=changes)
     assert updated.status_code == 200
     data = updated.json()
     assert data["meeting_code"] == code
@@ -417,6 +410,81 @@ def test_host_can_edit_full_settings_for_the_same_recurring_series(client: TestC
     dashboard = client.get("/api/meetings").json()
     occurrences = [meeting for meeting in dashboard["upcoming"] if meeting["meeting_code"] == code]
     assert len(occurrences) == 5
+
+
+def test_signed_up_account_meeting_rejects_cookie_less_edit_while_default_user_can_edit_seeded(
+    client: TestClient,
+):
+    signup = client.post(
+        "/api/auth/signup",
+        json={
+            "name": "Signed Up Host",
+            "email": "signedup.host@example.com",
+            "password": "Safe-Password123!",
+            "password_confirm": "Safe-Password123!",
+        },
+    )
+    assert signup.status_code == 201
+    created = client.post(
+        "/api/meetings",
+        json={"title": "Private Host Meeting", "is_instant": False, "duration_minutes": 30},
+    )
+    assert created.status_code == 201
+    private_code = created.json()["meeting_code"]
+
+    client.cookies.clear()
+    forbidden = client.put(
+        f"/api/meetings/{private_code}",
+        json={"title": "Unauthorized Edit"},
+    )
+    assert forbidden.status_code == 403
+
+    dashboard = client.get("/api/meetings").json()
+    seeded_code = dashboard["upcoming"][0]["meeting_code"]
+    default_edit = client.put(
+        f"/api/meetings/{seeded_code}",
+        json={
+            "title": "Default User Edited Seeded",
+            "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        },
+    )
+    assert default_edit.status_code == 200
+    assert default_edit.json()["title"] == "Default User Edited Seeded"
+
+
+def test_session_owner_can_edit_scheduled_meeting_without_host_token(client: TestClient):
+    auth = client.post("/api/auth/default")
+    assert auth.status_code == 200
+
+    meetings = client.get("/api/meetings").json()
+    seeded_code = meetings["upcoming"][0]["meeting_code"]
+
+    passcode_res = client.get(f"/api/meetings/{seeded_code}/passcode")
+    assert passcode_res.status_code == 200
+
+    new_start = (datetime.now(timezone.utc) + timedelta(days=4)).replace(microsecond=0)
+    updated = client.put(
+        f"/api/meetings/{seeded_code}",
+        json={
+            "title": "Edited Scheduled Sync",
+            "description": "Updated agenda and timing",
+            "scheduled_at": new_start.isoformat(),
+            "duration_minutes": 45,
+        },
+    )
+    assert updated.status_code == 200
+    body = updated.json()
+    assert body["title"] == "Edited Scheduled Sync"
+    assert body["description"] == "Updated agenda and timing"
+    assert body["duration_minutes"] == 45
+
+    fetched = client.get(f"/api/meetings/{seeded_code}")
+    assert fetched.status_code == 200
+    persisted = fetched.json()["meeting"]
+    assert persisted["title"] == "Edited Scheduled Sync"
+    assert persisted["description"] == "Updated agenda and timing"
+    assert persisted["duration_minutes"] == 45
+    assert datetime.fromisoformat(persisted["scheduled_at"]) == new_start
 
 
 def test_join_validation_and_host_starts_scheduled_meeting(client: TestClient):

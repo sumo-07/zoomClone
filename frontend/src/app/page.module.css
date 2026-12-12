@@ -211,3 +211,27 @@
     padding: 24px 14px 28px;
   }
 }
+
+@media (max-width: 600px) {
+  .homeStack {
+    gap: 20px;
+  }
+  .quickPills {
+    justify-content: center;
+    gap: 10px;
+  }
+  .quickPill {
+    width: calc(50% - 5px);
+    min-width: 140px;
+    padding: 0 12px;
+  }
+}
+
+@media (max-height: 720px) {
+  .canvas {
+    padding: 28px 20px 28px;
+  }
+  .homeStack {
+    gap: 18px;
+  }
+}

@@ -291,12 +291,11 @@ export async function updateMeeting(
   code: string,
   payload: CreateMeetingRequest
 ): Promise<Meeting> {
-  if (typeof window === "undefined") throw new Error("Host access is required to edit this meeting.");
-  const hostToken = window.sessionStorage.getItem(`zoom_host_token_${code}`);
-  if (!hostToken) throw new Error("Host access is required to edit this meeting.");
+  const hostToken =
+    typeof window !== "undefined" ? window.sessionStorage.getItem(`zoom_host_token_${code}`) : null;
   const data = await request<RawMeeting>(`/api/meetings/${encodeURIComponent(code)}`, {
     method: "PUT",
-    headers: { "X-Host-Token": hostToken },
+    headers: hostToken ? { "X-Host-Token": hostToken } : undefined,
     body: JSON.stringify(payload),
   });
   return normalizeMeeting(data);
@@ -311,20 +310,23 @@ export async function getMeeting(code: string): Promise<Meeting> {
 }
 
 export async function getMeetingPasscode(code: string): Promise<string | null> {
-  if (typeof window === "undefined") return null;
-  const hostToken = window.sessionStorage.getItem(`zoom_host_token_${code}`);
-  if (!hostToken) return null;
-  const data = await request<{ passcode: string | null }>(
-    `/api/meetings/${encodeURIComponent(code)}/passcode`,
-    { headers: { "X-Host-Token": hostToken } }
-  );
-  return data.passcode;
+  const hostToken =
+    typeof window !== "undefined" ? window.sessionStorage.getItem(`zoom_host_token_${code}`) : null;
+  try {
+    const data = await request<{ passcode: string | null }>(
+      `/api/meetings/${encodeURIComponent(code)}/passcode`,
+      { headers: hostToken ? { "X-Host-Token": hostToken } : undefined }
+    );
+    return data.passcode;
+  } catch {
+    return null;
+  }
 }
 
-export function deleteMeeting(code: string, hostToken: string): Promise<void> {
+export function deleteMeeting(code: string, hostToken?: string | null): Promise<void> {
   return request<void>(`/api/meetings/${encodeURIComponent(code)}`, {
     method: "DELETE",
-    headers: { "X-Host-Token": hostToken },
+    headers: hostToken ? { "X-Host-Token": hostToken } : undefined,
   });
 }
 

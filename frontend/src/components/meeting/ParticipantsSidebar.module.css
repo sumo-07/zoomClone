@@ -365,10 +365,12 @@ button.statusIcon:hover {
     position: fixed;
     top: 48px;
     right: 0;
-    bottom: 68px;
+    bottom: 52px;
     z-index: 50;
     width: 100%;
     max-width: 398px;
+    padding-top: 0;
+    padding-bottom: 0;
   }
 
   .sidebarPoppedOut {
@@ -377,5 +379,20 @@ button.statusIcon:hover {
     bottom: auto;
     width: min(398px, calc(100vw - 16px));
     height: min(720px, calc(100dvh - 32px));
+  }
+}
+
+@media (max-width: 480px) {
+  .sidebar:not(.sidebarPoppedOut) {
+    max-width: none;
+  }
+
+  .footer {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .footerPillBtn {
+    padding: 6px 14px;
   }
 }

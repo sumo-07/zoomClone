@@ -15,6 +15,7 @@ import { MiniCalendar } from "@/components/dashboard/MiniCalendar";
 import {
   addDays,
   copyInviteLink,
+  expandMeetingsForDateRange,
   formatDateHeaderLabel,
   formatMeetingCode,
   formatMeetingTimeRange,
@@ -103,18 +104,26 @@ export function MeetingList({
 
   const markedDates = useMemo(() => {
     const keys = new Set<string>();
-    for (const m of [...upcomingMeetings, ...recentMeetings]) {
+    const monthStart = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), -6);
+    const monthEnd = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 7);
+    const expandedUpcoming = expandMeetingsForDateRange(upcomingMeetings, monthStart, monthEnd);
+    for (const m of [...expandedUpcoming, ...recentMeetings]) {
       const d = getMeetingDate(m);
       if (d) keys.add(toDateKey(d));
     }
     return keys;
-  }, [upcomingMeetings, recentMeetings]);
+  }, [upcomingMeetings, recentMeetings, selectedDate]);
 
   const tabMeetings =
     activeTab === "upcoming" ? upcomingMeetings : recentMeetings;
 
   const meetings = useMemo(() => {
-    return tabMeetings.filter((m) => {
+    const baseList =
+      filterByDate && activeTab === "upcoming"
+        ? expandMeetingsForDateRange(tabMeetings, selectedDate, selectedDate)
+        : tabMeetings;
+
+    return baseList.filter((m) => {
       if (filterByDate) {
         const d = getMeetingDate(m);
         if (!d || !isSameDay(d, selectedDate)) return false;
@@ -128,6 +137,7 @@ export function MeetingList({
       return true;
     });
   }, [
+    activeTab,
     tabMeetings,
     filterByDate,
     selectedDate,

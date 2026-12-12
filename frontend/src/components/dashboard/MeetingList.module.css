@@ -318,6 +318,7 @@
   margin-top: 8px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -404,11 +405,12 @@
 
 @media (max-width: 560px) {
   .calendarPopover {
-    left: 0;
-    transform: none;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(256px, calc(100vw - 32px));
   }
-  .popoverCaret {
-    left: 48px;
+  .moreMenu {
+    max-width: calc(100vw - 32px);
   }
   .subBar {
     padding-left: 14px;

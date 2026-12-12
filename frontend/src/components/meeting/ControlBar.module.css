@@ -740,6 +740,21 @@
     font-size: 12px;
   }
 
+  .leftGroup .popover {
+    position: fixed;
+    left: 8px;
+    bottom: 56px;
+    max-width: calc(100vw - 16px);
+  }
+
+  .leaveWrap .leavePopover {
+    position: fixed;
+    right: 8px;
+    bottom: 56px;
+    left: auto;
+    max-width: calc(100vw - 16px);
+  }
+
   .centerGroup .popover {
     position: fixed;
     right: 8px;
@@ -767,7 +782,7 @@
   }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 420px) {
   .shareControl { display: none; }
   .mobileShareOnly { display: flex; }
   .leftGroup,
@@ -792,6 +807,6 @@
   .leaveBtn,
   .leaveBtnCancel {
     min-width: 48px;
-    padding: 0 4px;
+    padding: 0 6px;
   }
 }

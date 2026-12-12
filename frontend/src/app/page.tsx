@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ActionTiles } from "@/components/dashboard/ActionTiles";
 import { CalendarView } from "@/components/dashboard/CalendarView";
 import { ClockWidget } from "@/components/dashboard/ClockWidget";
@@ -28,12 +28,16 @@ import {
   SparklesIcon,
 } from "@/components/Icons";
 import { continueAsDefault, createMeeting, deleteMeeting as deleteMeetingApi, getCurrentAccount, getMeeting, getMeetingPasscode, getProfile, listMeetings, signIn, signOut, signUp, updateProfile, type AuthAccount } from "@/lib/api";
+import { useMeetingSession } from "@/context/MeetingSessionContext";
 import { getStoredMeetingPasscode, storeMeetingPasscode } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./page.module.css";
 
 export default function DashboardPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { activeSession, restoreMeeting } = useMeetingSession();
+  const tabParam = searchParams.get("tab");
   const [activeSection, setActiveSection] = useState<RailSection>("home");
   const [meetingTab, setMeetingTab] = useState<MeetingListTab>("upcoming");
   const [activeQuickPill, setActiveQuickPill] = useState<
@@ -55,6 +59,18 @@ export default function DashboardPage() {
   const [scheduledConfirmation, setScheduledConfirmation] = useState<Meeting | null>(null);
   const [scheduleInitialDate, setScheduleInitialDate] = useState<Date | null>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+
+  useEffect(() => {
+    if (
+      tabParam === "home" ||
+      tabParam === "chat" ||
+      tabParam === "calendar" ||
+      tabParam === "contacts" ||
+      tabParam === "more"
+    ) {
+      setActiveSection(tabParam);
+    }
+  }, [tabParam]);
 
   useEffect(() => {
     const sectionTitles: Record<RailSection, string> = {
@@ -91,9 +107,6 @@ export default function DashboardPage() {
     const hostToken = typeof window === "undefined"
       ? null
       : sessionStorage.getItem(`zoom_host_token_${meeting.code}`);
-    if (!hostToken) {
-      throw new Error("Host access is required to remove this meeting. Reopen the browser session that created it.");
-    }
     await deleteMeetingApi(meeting.code, hostToken);
     setMeetings((current) => current.filter((item) => item.code !== meeting.code));
     setSelectedMeeting(null);
@@ -269,7 +282,12 @@ export default function DashboardPage() {
       <div className={styles.shell}>
         <SideRail
           activeSection={activeSection}
-          onSelectSection={setActiveSection}
+          onSelectSection={(section) => {
+            setActiveSection(section);
+            if (tabParam) {
+              router.replace(section === "home" ? "/" : `/?tab=${encodeURIComponent(section)}`);
+            }
+          }}
           onOpenSettings={() => setShowSettingsModal(true)}
         />
 
@@ -306,6 +324,8 @@ export default function DashboardPage() {
                   }}
                   onShareScreen={() => setShowJoinModal(true)}
                   isCreating={isCreating}
+                  hasActiveMeeting={Boolean(activeSession)}
+                  onBackToMeeting={restoreMeeting}
                 />
 
                 <div className={styles.quickPills} aria-label="Quick access">
@@ -458,6 +478,10 @@ export default function DashboardPage() {
             storeMeetingPasscode(meeting.code, meeting.passcode);
             setEditingMeeting(null);
             setSelectedMeeting(meeting);
+            setMeetings((prev) => {
+              const rest = prev.filter((item) => item.code !== meeting.code);
+              return [meeting, ...rest];
+            });
             void fetchMeetings();
           }}
         />

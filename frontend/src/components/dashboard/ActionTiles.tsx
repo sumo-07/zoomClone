@@ -17,6 +17,8 @@ interface ActionTilesProps {
   onScheduleMeeting: () => void;
   onShareScreen: () => void;
   isCreating?: boolean;
+  hasActiveMeeting?: boolean;
+  onBackToMeeting?: () => void;
 }
 
 const PMI_DISPLAY = "246 402 7597";
@@ -27,6 +29,8 @@ export function ActionTiles({
   onScheduleMeeting,
   onShareScreen,
   isCreating = false,
+  hasActiveMeeting = false,
+  onBackToMeeting,
 }: ActionTilesProps) {
   const [showPmiMenu, setShowPmiMenu] = useState(false);
   const [usePmi, setUsePmi] = useState(false);
@@ -59,8 +63,8 @@ export function ActionTiles({
           <button
             type="button"
             className={styles.tileBtn}
-            onClick={() => onNewMeeting(usePmi)}
-            disabled={isCreating}
+            onClick={() => (hasActiveMeeting ? onBackToMeeting?.() : onNewMeeting(usePmi))}
+            disabled={!hasActiveMeeting && isCreating}
           >
             <span className={`${styles.squircle} ${styles.orange}`}>
               <VideoFilledIcon size={26} />
@@ -71,12 +75,12 @@ export function ActionTiles({
             <button
               type="button"
               className={styles.splitTextBtn}
-              onClick={() => onNewMeeting(usePmi)}
-              disabled={isCreating}
+              onClick={() => (hasActiveMeeting ? onBackToMeeting?.() : onNewMeeting(usePmi))}
+              disabled={!hasActiveMeeting && isCreating}
             >
-              {isCreating ? "Starting..." : "New meeting"}
+              {hasActiveMeeting ? "Back to Meeting" : isCreating ? "Starting..." : "New meeting"}
             </button>
-            {!isCreating && (
+            {!hasActiveMeeting && !isCreating && (
               <button
                 type="button"
                 className={styles.splitCaretBtn}

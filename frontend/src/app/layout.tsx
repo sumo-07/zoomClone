@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { MeetingSessionProvider } from "@/context/MeetingSessionContext";
 import "@/styles/tokens.css";
 import "@/styles/globals.css";
 import "@/styles/utilities.css";
@@ -19,7 +20,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <MeetingSessionProvider>{children}</MeetingSessionProvider>
+      </body>
     </html>
   );
 }
