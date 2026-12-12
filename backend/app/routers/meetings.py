@@ -61,10 +61,10 @@ def _require_meeting_owner_access(
     zoom_session: str | None,
     x_host_token: str | None,
 ) -> None:
-    """Allow an authenticated session owner or a caller with the meeting's host token."""
+    """Allow an authenticated/default session owner or a caller with the meeting's host token."""
     if meeting.host_id != identity[0].id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
-    if zoom_session:
+    if zoom_session or identity[1] == "default":
         return
     if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
         x_host_token, meeting.host_secret
