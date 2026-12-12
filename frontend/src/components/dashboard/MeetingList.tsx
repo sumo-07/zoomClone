@@ -204,6 +204,7 @@ export function MeetingList({
             >
               <span className={styles.popoverCaret} aria-hidden="true" />
               <MiniCalendar
+                compact
                 selectedDate={selectedDate}
                 onSelectDate={handleSelectDate}
                 markedDates={markedDates}

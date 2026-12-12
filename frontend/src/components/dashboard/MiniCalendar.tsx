@@ -32,6 +32,7 @@ interface MiniCalendarProps {
   selectedDate: Date;
   onSelectDate: (date: Date) => void;
   markedDates?: Set<string>;
+  compact?: boolean;
 }
 
 interface CalendarCell {
@@ -69,6 +70,7 @@ export function MiniCalendar({
   selectedDate,
   onSelectDate,
   markedDates,
+  compact = false,
 }: MiniCalendarProps) {
   const [viewMonth, setViewMonth] = useState(
     () => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
@@ -106,7 +108,11 @@ export function MiniCalendar({
   };
 
   return (
-    <div className={styles.root} role="region" aria-label="Mini calendar">
+    <div
+      className={[styles.root, compact ? styles.compact : ""].filter(Boolean).join(" ")}
+      role="region"
+      aria-label="Mini calendar"
+    >
       <div className={styles.navRow}>
         <div className={styles.navGroup}>
           <button

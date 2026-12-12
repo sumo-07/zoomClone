@@ -8,7 +8,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 
 .navGroup {
@@ -71,14 +71,14 @@
 .weekdayRow {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 
 .weekdayCell {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 20px;
+  height: 24px;
   font-size: 11px;
   font-weight: 600;
   color: #747B88;
@@ -87,7 +87,7 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 1px 2px;
+  gap: 3px 0;
 }
 
 .dayBtn {
@@ -96,12 +96,12 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 25px;
-  width: 25px;
+  height: 32px;
+  width: 32px;
   margin: 0 auto;
   border-radius: 9999px;
   border: 1px solid transparent;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: #1C1D20;
   transition:
@@ -145,11 +145,39 @@
 
 .dot {
   position: absolute;
-  bottom: 1px;
-  width: 3px;
-  height: 3px;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
   border-radius: 9999px;
   background-color: #0E71EB;
+}
+
+.compact .navRow {
+  margin-bottom: 6px;
+}
+
+.compact .weekdayRow {
+  margin-bottom: 2px;
+}
+
+.compact .weekdayCell {
+  height: 20px;
+}
+
+.compact .grid {
+  gap: 1px 2px;
+}
+
+.compact .dayBtn {
+  height: 26px;
+  width: 26px;
+  font-size: 12px;
+}
+
+.compact .dot {
+  bottom: 2px;
+  width: 3px;
+  height: 3px;
 }
 
 .dotSelected {
