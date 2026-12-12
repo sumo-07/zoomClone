@@ -1,0 +1,247 @@
+/* Shared Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+  white-space: nowrap;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btnPrimary {
+  background-color: var(--zoom-blue);
+  color: #FFFFFF;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background-color: var(--zoom-blue-hover);
+}
+
+.btnSecondary {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-medium);
+}
+
+.btnSecondary:hover:not(:disabled) {
+  background-color: var(--bg-surface-hover);
+}
+
+.btnDanger {
+  background-color: var(--status-danger);
+  color: #FFFFFF;
+}
+
+.btnDanger:hover:not(:disabled) {
+  background-color: var(--status-danger-hover);
+}
+
+.btnGhostDark {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-on-dark);
+}
+
+.btnGhostDark:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+/* Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.badgeBlue {
+  background-color: var(--zoom-blue-tint);
+  color: var(--zoom-blue);
+}
+
+.badgeGreen {
+  background-color: rgba(35, 197, 94, 0.14);
+  color: #169445;
+}
+
+.badgeGray {
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.badgeDark {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: var(--text-on-dark);
+}
+
+/* Form Controls */
+.formGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.formLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.formInput {
+  width: 100%;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 14px;
+  transition: border-color var(--transition-fast);
+}
+
+.formInput:focus {
+  outline: none;
+  border-color: var(--zoom-blue);
+}
+
+.formInputDark {
+  width: 100%;
+  height: 42px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-dark);
+  border-radius: var(--radius-sm);
+  background-color: #1C1C1C;
+  color: var(--text-on-dark);
+  font-size: 14px;
+  transition: border-color var(--transition-fast);
+}
+
+.formInputDark:focus {
+  outline: none;
+  border-color: var(--zoom-blue-light);
+}
+
+.formError {
+  font-size: 12px;
+  color: var(--status-danger);
+}
+
+/* Modal Backdrop & Dialog */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background-color: rgba(15, 18, 22, 0.56);
+  backdrop-filter: blur(2px);
+}
+
+.modalDialog {
+  width: 100%;
+  max-width: 440px;
+  background-color: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.modalDialogDark {
+  width: 100%;
+  max-width: 420px;
+  background-color: var(--bg-room-elevated);
+  color: var(--text-on-dark);
+  border: 1px solid var(--border-dark);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.modalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.modalHeaderDark {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-dark);
+}
+
+.modalTitle {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.modalCloseBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.modalCloseBtn:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.modalBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.modalFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--border-light);
+  background-color: var(--bg-page);
+}
+
+.modalFooterDark {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--border-dark);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

@@ -1,0 +1,122 @@
+/**
+ * Format a 10-digit meeting code like "8421930441" -> "842 193 0441" for UI display.
+ */
+export function formatMeetingCode(code: string): string {
+  const digits = code.replace(/\D/g, "");
+  if (digits.length === 10) {
+    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+  }
+  if (digits.length === 9) {
+    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+  }
+  return digits.replace(/(\d{3})(?=\d)/g, "$1 ").trim() || code;
+}
+
+/**
+ * Extract a clean meeting code from raw digits, spaced/dashed code, or a full invite URL.
+ */
+export function parseMeetingCodeFromInput(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // Handle full invite URLs like https://host/meeting/8421930441
+  const urlMatch = trimmed.match(/\/meeting\/([^/?#]+)/i);
+  const candidate = urlMatch ? decodeURIComponent(urlMatch[1]) : trimmed;
+
+  const digits = candidate.replace(/\D/g, "");
+  if (digits.length >= 6 && digits.length <= 12) {
+    return digits;
+  }
+
+  // Fallback for alphanumeric room codes if any
+  const cleanAlpha = candidate.replace(/[^a-zA-Z0-9_-]/g, "");
+  return cleanAlpha.length >= 4 ? cleanAlpha : null;
+}
+
+export function buildInviteLink(code: string): string {
+  const cleanCode = code.replace(/\s+/g, "");
+  if (typeof window === "undefined") {
+    return `/meeting/${cleanCode}`;
+  }
+  return `${window.location.origin}/meeting/${cleanCode}`;
+}
+
+export async function copyInviteLink(code: string): Promise<boolean> {
+  const link = buildInviteLink(code);
+  try {
+    await navigator.clipboard.writeText(link);
+    return true;
+  } catch {
+    // Fallback for non-HTTPS or restricted clipboard contexts
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = link;
+      textarea.setAttribute("readonly", "");
+      textarea.className = "srOnly";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export function formatClockTime(date: Date): string {
+  return date.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export function formatClockDate(date: Date): string {
+  return date.toLocaleDateString([], {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+export function formatMeetingTime(isoString?: string | null): string {
+  if (!isoString) return "Instant Meeting";
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "Scheduled";
+
+  const now = new Date();
+  const isToday =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+
+  const timeStr = date.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+  if (isToday) {
+    return `Today, ${timeStr}`;
+  }
+
+  const dayStr = date.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+  });
+  return `${dayStr}, ${timeStr}`;
+}
+
+export function formatDuration(minutes?: number): string {
+  if (!minutes || minutes <= 0) return "30 min";
+  if (minutes < 60) return `${minutes} min`;
+  const hrs = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return mins === 0 ? `${hrs} hr` : `${hrs} hr ${mins} min`;
+}
+
+export function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}

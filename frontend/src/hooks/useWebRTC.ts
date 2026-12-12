@@ -1,0 +1,482 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { API_BASE_URL } from "@/lib/api";
+import type { Participant, WSMessage } from "@/types/meeting";
+
+export interface UseWebRTCOptions {
+  meetingCode: string;
+  participantId: string | null;
+  localStream: MediaStream | null;
+  enabled: boolean;
+  onForceMute?: () => void;
+  onAskUnmute?: () => void;
+  onRemoved?: (reason?: string) => void;
+  onMeetingEnded?: () => void;
+}
+
+export interface UseWebRTCReturn {
+  participants: Participant[];
+  remoteStreams: Record<string, MediaStream>;
+  isReconnecting: boolean;
+  isConnected: boolean;
+  setInitialParticipants: (list: Participant[]) => void;
+  replaceVideoTrack: (newTrack: MediaStreamTrack | null) => Promise<void>;
+  disconnect: () => void;
+}
+
+function getIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+  const turnUrl = process.env.NEXT_PUBLIC_TURN_URL;
+  if (turnUrl) {
+    const turnServer: RTCIceServer = { urls: turnUrl };
+    if (process.env.NEXT_PUBLIC_TURN_USERNAME) {
+      turnServer.username = process.env.NEXT_PUBLIC_TURN_USERNAME;
+    }
+    if (process.env.NEXT_PUBLIC_TURN_CREDENTIAL) {
+      turnServer.credential = process.env.NEXT_PUBLIC_TURN_CREDENTIAL;
+    }
+    servers.push(turnServer);
+  }
+  return servers;
+}
+
+function buildWsUrl(meetingCode: string, participantId: string): string {
+  const base = API_BASE_URL.replace(/^http/i, (m) =>
+    m.toLowerCase() === "https" ? "wss" : "ws"
+  );
+  return `${base}/ws/meetings/${encodeURIComponent(meetingCode)}?participant_id=${encodeURIComponent(participantId)}`;
+}
+
+export function useWebRTC({
+  meetingCode,
+  participantId,
+  localStream,
+  enabled,
+  onForceMute,
+  onAskUnmute,
+  onRemoved,
+  onMeetingEnded,
+}: UseWebRTCOptions): UseWebRTCReturn {
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const [isReconnecting, setIsReconnecting] = useState(false);
+  const [isConnected, setIsConnected] = useState(false);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const localStreamRef = useRef<MediaStream | null>(localStream);
+  const intentionalCloseRef = useRef(false);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const reconnectAttemptRef = useRef(0);
+
+  // Keep latest callbacks in refs so WS listeners never go stale
+  const callbacksRef = useRef({ onForceMute, onAskUnmute, onRemoved, onMeetingEnded });
+  callbacksRef.current = { onForceMute, onAskUnmute, onRemoved, onMeetingEnded };
+
+  // Sync localStream to active peer connections when stream becomes available
+  useEffect(() => {
+    localStreamRef.current = localStream;
+    if (!localStream) return;
+
+    peersRef.current.forEach((pc) => {
+      const senders = pc.getSenders();
+      localStream.getTracks().forEach((track) => {
+        const existing = senders.find((s) => s.track?.kind === track.kind);
+        if (existing) {
+          existing.replaceTrack(track).catch(() => {});
+        } else {
+          pc.addTrack(track, localStream);
+        }
+      });
+    });
+  }, [localStream]);
+
+  const setInitialParticipants = useCallback((list: Participant[]) => {
+    setParticipants(list);
+  }, []);
+
+  const sendWS = useCallback((msg: Partial<WSMessage>) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+    }
+  }, []);
+
+  const closePeerConnection = useCallback((peerId: string) => {
+    const pc = peersRef.current.get(peerId);
+    if (pc) {
+      pc.onicecandidate = null;
+      pc.ontrack = null;
+      pc.onconnectionstatechange = null;
+      pc.close();
+      peersRef.current.delete(peerId);
+    }
+    pendingIceRef.current.delete(peerId);
+    setRemoteStreams((prev) => {
+      if (!(peerId in prev)) return prev;
+      const next = { ...prev };
+      delete next[peerId];
+      return next;
+    });
+  }, []);
+
+  const closeAllConnections = useCallback(() => {
+    peersRef.current.forEach((pc) => {
+      pc.onicecandidate = null;
+      pc.ontrack = null;
+      pc.onconnectionstatechange = null;
+      pc.close();
+    });
+    peersRef.current.clear();
+    pendingIceRef.current.clear();
+    setRemoteStreams({});
+  }, []);
+
+  const getOrCreatePeerConnection = useCallback(
+    (peerId: string): RTCPeerConnection => {
+      const existing = peersRef.current.get(peerId);
+      if (existing && existing.signalingState !== "closed") {
+        return existing;
+      }
+
+      const pc = new RTCPeerConnection({ iceServers: getIceServers() });
+
+      const stream = localStreamRef.current;
+      if (stream) {
+        stream.getTracks().forEach((track) => {
+          pc.addTrack(track, stream);
+        });
+      }
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          sendWS({
+            type: "ice-candidate",
+            to: peerId,
+            candidate: event.candidate.toJSON(),
+          });
+        }
+      };
+
+      pc.ontrack = (event) => {
+        const [inboundStream] = event.streams;
+        if (inboundStream) {
+          setRemoteStreams((prev) => ({
+            ...prev,
+            [peerId]: inboundStream,
+          }));
+        } else {
+          // Fallback: construct stream from single track if streams array is empty
+          setRemoteStreams((prev) => {
+            const current = prev[peerId] ?? new MediaStream();
+            current.addTrack(event.track);
+            return { ...prev, [peerId]: current };
+          });
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+          closePeerConnection(peerId);
+        }
+      };
+
+      peersRef.current.set(peerId, pc);
+      return pc;
+    },
+    [closePeerConnection, sendWS]
+  );
+
+  const flushPendingIce = useCallback(async (peerId: string, pc: RTCPeerConnection) => {
+    const queued = pendingIceRef.current.get(peerId);
+    if (!queued || queued.length === 0) return;
+    pendingIceRef.current.delete(peerId);
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch {
+        // Ignore stale ICE candidates
+      }
+    }
+  }, []);
+
+  const createAndSendOffer = useCallback(
+    async (peerId: string) => {
+      const pc = getOrCreatePeerConnection(peerId);
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sendWS({
+          type: "offer",
+          to: peerId,
+          sdp: pc.localDescription ?? offer,
+        });
+      } catch {
+        // Offer creation failed; peer may have disconnected
+      }
+    },
+    [getOrCreatePeerConnection, sendWS]
+  );
+
+  const replaceVideoTrack = useCallback(async (newTrack: MediaStreamTrack | null) => {
+    const tasks: Promise<void>[] = [];
+    peersRef.current.forEach((pc) => {
+      const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
+      if (videoSender) {
+        tasks.push(videoSender.replaceTrack(newTrack).catch(() => {}));
+      } else if (newTrack && localStreamRef.current) {
+        pc.addTrack(newTrack, localStreamRef.current);
+      }
+    });
+    await Promise.all(tasks);
+  }, []);
+
+  const disconnect = useCallback(() => {
+    intentionalCloseRef.current = true;
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    if (pingTimerRef.current) {
+      clearInterval(pingTimerRef.current);
+      pingTimerRef.current = null;
+    }
+    if (wsRef.current) {
+      wsRef.current.onopen = null;
+      wsRef.current.onmessage = null;
+      wsRef.current.onerror = null;
+      wsRef.current.onclose = null;
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    closeAllConnections();
+    setIsConnected(false);
+    setIsReconnecting(false);
+  }, [closeAllConnections]);
+
+  useEffect(() => {
+    if (!enabled || !participantId || !meetingCode) return;
+
+    // Guard against React StrictMode double-mount orphan sockets
+    let disposed = false;
+    intentionalCloseRef.current = false;
+
+    const connect = () => {
+      if (disposed || intentionalCloseRef.current) return;
+
+      const ws = new WebSocket(buildWsUrl(meetingCode, participantId));
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (disposed) {
+          ws.close();
+          return;
+        }
+        reconnectAttemptRef.current = 0;
+        setIsConnected(true);
+        setIsReconnecting(false);
+
+        if (pingTimerRef.current) clearInterval(pingTimerRef.current);
+        pingTimerRef.current = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 25000);
+      };
+
+      ws.onmessage = async (event) => {
+        if (disposed) return;
+        let msg: WSMessage;
+        try {
+          msg = JSON.parse(event.data) as WSMessage;
+        } catch {
+          return;
+        }
+
+        switch (msg.type) {
+          case "ping": {
+            sendWS({ type: "pong" });
+            break;
+          }
+          case "pong": {
+            break;
+          }
+          case "peers": {
+            const list = msg.peers ?? [];
+            setParticipants((prev) => {
+              // Merge self + existing peers
+              const byId = new Map<string, Participant>();
+              prev.forEach((p) => byId.set(p.id, p));
+              list.forEach((p) => byId.set(p.id, p));
+              return Array.from(byId.values());
+            });
+            // Newly joined peer initiates offers to existing peers
+            for (const peer of list) {
+              if (peer.id !== participantId) {
+                await createAndSendOffer(peer.id);
+              }
+            }
+            break;
+          }
+          case "peer-joined": {
+            const joined = msg.participant;
+            if (joined) {
+              setParticipants((prev) => {
+                const exists = prev.some((p) => p.id === joined.id);
+                return exists
+                  ? prev.map((p) => (p.id === joined.id ? joined : p))
+                  : [...prev, joined];
+              });
+            }
+            break;
+          }
+          case "peer-left": {
+            const leftId = msg.participant_id ?? msg.from;
+            if (leftId) {
+              closePeerConnection(leftId);
+              setParticipants((prev) => prev.filter((p) => p.id !== leftId));
+            }
+            break;
+          }
+          case "offer": {
+            const fromId = msg.from;
+            if (!fromId || !msg.sdp) break;
+            const pc = getOrCreatePeerConnection(fromId);
+            try {
+              await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+              await flushPendingIce(fromId, pc);
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              sendWS({
+                type: "answer",
+                to: fromId,
+                sdp: pc.localDescription ?? answer,
+              });
+            } catch {
+              // Ignore signaling race
+            }
+            break;
+          }
+          case "answer": {
+            const fromId = msg.from;
+            if (!fromId || !msg.sdp) break;
+            const pc = peersRef.current.get(fromId);
+            if (pc && pc.signalingState !== "closed") {
+              try {
+                await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+                await flushPendingIce(fromId, pc);
+              } catch {
+                // Ignore signaling race
+              }
+            }
+            break;
+          }
+          case "ice-candidate": {
+            const fromId = msg.from;
+            if (!fromId || !msg.candidate) break;
+            const pc = peersRef.current.get(fromId);
+            if (pc && pc.remoteDescription) {
+              try {
+                await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+              } catch {
+                // Ignore invalid ICE candidate
+              }
+            } else {
+              const queue = pendingIceRef.current.get(fromId) ?? [];
+              queue.push(msg.candidate);
+              pendingIceRef.current.set(fromId, queue);
+            }
+            break;
+          }
+          case "participant-updated": {
+            const updated = msg.participant;
+            if (updated) {
+              setParticipants((prev) => {
+                const exists = prev.some((p) => p.id === updated.id);
+                return exists
+                  ? prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
+                  : [...prev, updated];
+              });
+            }
+            break;
+          }
+          case "force-mute": {
+            callbacksRef.current.onForceMute?.();
+            break;
+          }
+          case "ask-unmute": {
+            callbacksRef.current.onAskUnmute?.();
+            break;
+          }
+          case "removed": {
+            intentionalCloseRef.current = true;
+            disconnect();
+            callbacksRef.current.onRemoved?.(msg.reason);
+            break;
+          }
+          case "meeting-ended": {
+            intentionalCloseRef.current = true;
+            disconnect();
+            callbacksRef.current.onMeetingEnded?.();
+            break;
+          }
+        }
+      };
+
+      ws.onerror = () => {
+        // onclose handles reconnection
+      };
+
+      ws.onclose = () => {
+        if (pingTimerRef.current) {
+          clearInterval(pingTimerRef.current);
+          pingTimerRef.current = null;
+        }
+        setIsConnected(false);
+
+        if (disposed || intentionalCloseRef.current) return;
+
+        setIsReconnecting(true);
+        const attempt = reconnectAttemptRef.current;
+        const delayMs = Math.min(1000 * Math.pow(2, attempt), 10000);
+        reconnectAttemptRef.current += 1;
+
+        reconnectTimerRef.current = setTimeout(() => {
+          connect();
+        }, delayMs);
+      };
+    };
+
+    // Defer 0ms so StrictMode's immediate unmount cancels before opening a socket
+    const mountTimer = setTimeout(connect, 0);
+
+    return () => {
+      disposed = true;
+      clearTimeout(mountTimer);
+      disconnect();
+    };
+  }, [
+    enabled,
+    meetingCode,
+    participantId,
+    closePeerConnection,
+    createAndSendOffer,
+    disconnect,
+    flushPendingIce,
+    getOrCreatePeerConnection,
+    sendWS,
+  ]);
+
+  return {
+    participants,
+    remoteStreams,
+    isReconnecting,
+    isConnected,
+    setInitialParticipants,
+    replaceVideoTrack,
+    disconnect,
+  };
+}

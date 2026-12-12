@@ -1,0 +1,33 @@
+.statusScreen {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  background-color: var(--bg-room);
+  color: var(--text-on-dark);
+}
+
+.statusCard {
+  width: 100%;
+  max-width: 420px;
+  padding: var(--space-6);
+  background-color: var(--bg-room-elevated);
+  border: 1px solid var(--border-dark);
+  border-radius: var(--radius-lg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.statusTitle {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.statusText {
+  font-size: 14px;
+  color: var(--text-on-dark-muted);
+}

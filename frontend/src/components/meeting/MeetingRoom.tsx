@@ -1,0 +1,337 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useWebRTC } from "@/hooks/useWebRTC";
+import { endMeeting, leaveMeeting, updateControls } from "@/lib/api";
+import type { UseMediaStreamReturn } from "@/hooks/useMediaStream";
+import type { Meeting, Participant } from "@/types/meeting";
+import { ControlBar } from "./ControlBar";
+import { MeetingTopBar } from "./MeetingTopBar";
+import { ParticipantsSidebar } from "./ParticipantsSidebar";
+import { VideoGrid } from "./VideoGrid";
+import styles from "./MeetingRoom.module.css";
+
+interface MeetingRoomProps {
+  meeting: Meeting;
+  localParticipant: Participant;
+  initialParticipants: Participant[];
+  media: UseMediaStreamReturn;
+}
+
+export function MeetingRoom({
+  meeting,
+  localParticipant,
+  initialParticipants,
+  media,
+}: MeetingRoomProps) {
+  const router = useRouter();
+  const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
+  const [askUnmuteOpen, setAskUnmuteOpen] = useState(false);
+  const [terminationNotice, setTerminationNotice] = useState<string | null>(null);
+
+  const handleForceMute = useCallback(() => {
+    media.setMutedState(true);
+  }, [media]);
+
+  const handleAskUnmute = useCallback(() => {
+    setAskUnmuteOpen(true);
+  }, []);
+
+  const handleRemoved = useCallback(
+    (reason?: string) => {
+      media.stopAllTracks();
+      setTerminationNotice(reason || "You have been removed from this meeting by the host.");
+    },
+    [media]
+  );
+
+  const handleMeetingEnded = useCallback(() => {
+    media.stopAllTracks();
+    setTerminationNotice("This meeting has been ended by the host.");
+  }, [media]);
+
+  const {
+    participants,
+    remoteStreams,
+    isReconnecting,
+    setInitialParticipants,
+    replaceVideoTrack,
+    disconnect,
+  } = useWebRTC({
+    meetingCode: meeting.code,
+    participantId: localParticipant.id,
+    localStream: media.stream,
+    enabled: !terminationNotice,
+    onForceMute: handleForceMute,
+    onAskUnmute: handleAskUnmute,
+    onRemoved: handleRemoved,
+    onMeetingEnded: handleMeetingEnded,
+  });
+
+  useEffect(() => {
+    setInitialParticipants(initialParticipants);
+  }, [initialParticipants, setInitialParticipants]);
+
+  // Keep local participant's live media state reflected immediately in the grid/sidebar
+  const mergedParticipants = participants.map((p) =>
+    p.id === localParticipant.id
+      ? {
+          ...p,
+          is_muted: media.isMuted,
+          is_camera_off: media.isCameraOff,
+          is_screen_sharing: media.isScreenSharing,
+        }
+      : p
+  );
+
+  const hasLocal = mergedParticipants.some((p) => p.id === localParticipant.id);
+  const displayParticipants = hasLocal
+    ? mergedParticipants
+    : [
+        {
+          ...localParticipant,
+          is_muted: media.isMuted,
+          is_camera_off: media.isCameraOff,
+          is_screen_sharing: media.isScreenSharing,
+        },
+        ...mergedParticipants,
+      ];
+
+  const handleToggleMic = async () => {
+    const nextMuted = media.toggleMic();
+    try {
+      await updateControls(meeting.code, localParticipant.id, {
+        action: nextMuted ? "mute" : "unmute",
+        is_muted: nextMuted,
+      });
+    } catch {
+      // Non-fatal; WS sync or next action will reconcile
+    }
+  };
+
+  const handleToggleCamera = async () => {
+    const nextOff = media.toggleCamera();
+    try {
+      await updateControls(meeting.code, localParticipant.id, {
+        action: nextOff ? "camera_off" : "camera_on",
+        is_camera_off: nextOff,
+      });
+    } catch {
+      // Non-fatal
+    }
+  };
+
+  const handleToggleScreenShare = async () => {
+    if (media.isScreenSharing) {
+      media.stopScreenShare((track) => {
+        replaceVideoTrack(track);
+      });
+      try {
+        await updateControls(meeting.code, localParticipant.id, {
+          action: "screen_share_stop",
+          is_screen_sharing: false,
+        });
+      } catch {
+        // Non-fatal
+      }
+      return;
+    }
+
+    const started = await media.startScreenShare((track) => {
+      replaceVideoTrack(track);
+    });
+    if (started) {
+      try {
+        await updateControls(meeting.code, localParticipant.id, {
+          action: "screen_share_start",
+          is_screen_sharing: true,
+        });
+      } catch {
+        // Non-fatal
+      }
+    }
+  };
+
+  const handleAcceptUnmute = async () => {
+    setAskUnmuteOpen(false);
+    media.setMutedState(false);
+    try {
+      await updateControls(meeting.code, localParticipant.id, {
+        action: "unmute",
+        is_muted: false,
+      });
+    } catch {
+      // Non-fatal
+    }
+  };
+
+  const handleHostMuteParticipant = async (targetId: string) => {
+    try {
+      await updateControls(meeting.code, localParticipant.id, {
+        action: "mute",
+        target_participant_id: targetId,
+      });
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleHostAskUnmute = async (targetId: string) => {
+    try {
+      await updateControls(meeting.code, localParticipant.id, {
+        action: "ask_unmute",
+        target_participant_id: targetId,
+      });
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleHostRemoveParticipant = async (targetId: string) => {
+    try {
+      await updateControls(meeting.code, localParticipant.id, {
+        action: "remove",
+        target_participant_id: targetId,
+      });
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleHostMuteAll = async () => {
+    try {
+      await updateControls(meeting.code, localParticipant.id, {
+        action: "mute_all",
+      });
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleLeave = async () => {
+    disconnect();
+    media.stopAllTracks();
+    try {
+      await leaveMeeting(meeting.code, localParticipant.id);
+    } catch {
+      // Proceed to dashboard regardless
+    }
+    router.push("/");
+  };
+
+  const handleEndForAll = async () => {
+    disconnect();
+    media.stopAllTracks();
+    try {
+      await endMeeting(meeting.code, localParticipant.id);
+    } catch {
+      try {
+        await updateControls(meeting.code, localParticipant.id, {
+          action: "end_meeting",
+        });
+      } catch {
+        // Proceed to dashboard
+      }
+    }
+    router.push("/");
+  };
+
+  if (terminationNotice) {
+    return (
+      <div className={styles.endedCard}>
+        <div className={styles.endedBox}>
+          <h1 className={styles.endedTitle}>Meeting Ended</h1>
+          <p className={styles.endedDesc}>{terminationNotice}</p>
+          <button
+            type="button"
+            className="btn btnPrimary"
+            onClick={() => router.push("/")}
+          >
+            Return to Home
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.room}>
+      <MeetingTopBar
+        title={meeting.title}
+        meetingCode={meeting.code}
+        isReconnecting={isReconnecting}
+      />
+
+      <div className={styles.stage}>
+        <VideoGrid
+          participants={displayParticipants}
+          localParticipantId={localParticipant.id}
+          localStream={media.stream}
+          remoteStreams={remoteStreams}
+        />
+
+        {isParticipantsOpen && (
+          <ParticipantsSidebar
+            participants={displayParticipants}
+            localParticipantId={localParticipant.id}
+            isLocalHost={localParticipant.is_host}
+            onClose={() => setIsParticipantsOpen(false)}
+            onMuteParticipant={handleHostMuteParticipant}
+            onAskUnmute={handleHostAskUnmute}
+            onRemoveParticipant={handleHostRemoveParticipant}
+            onMuteAll={handleHostMuteAll}
+          />
+        )}
+      </div>
+
+      <ControlBar
+        isMuted={media.isMuted}
+        isCameraOff={media.isCameraOff}
+        isScreenSharing={media.isScreenSharing}
+        isParticipantsOpen={isParticipantsOpen}
+        participantCount={displayParticipants.length}
+        isHost={localParticipant.is_host}
+        onToggleMic={handleToggleMic}
+        onToggleCamera={handleToggleCamera}
+        onToggleParticipants={() => setIsParticipantsOpen((o) => !o)}
+        onToggleScreenShare={handleToggleScreenShare}
+        onLeaveMeeting={handleLeave}
+        onEndMeetingForAll={handleEndForAll}
+      />
+
+      {askUnmuteOpen && (
+        <div className="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="unmute-prompt-title">
+          <div className="modalDialogDark">
+            <div className="modalHeaderDark">
+              <h2 id="unmute-prompt-title" className="modalTitle">
+                The host would like you to unmute
+              </h2>
+            </div>
+            <div className="modalBody">
+              <p className={styles.promptText}>
+                You can unmute your microphone now or stay muted.
+              </p>
+            </div>
+            <div className="modalFooterDark">
+              <button
+                type="button"
+                className="btn btnGhostDark"
+                onClick={() => setAskUnmuteOpen(false)}
+              >
+                Stay Muted
+              </button>
+              <button
+                type="button"
+                className="btn btnPrimary"
+                onClick={handleAcceptUnmute}
+              >
+                Unmute
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

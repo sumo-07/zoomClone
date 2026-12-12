@@ -1,0 +1,46 @@
+.row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.settingsTabs {
+  display: flex;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--border-light);
+  padding-bottom: var(--space-3);
+}
+
+.settingsTab {
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.settingsTabActive {
+  background-color: var(--zoom-blue-tint);
+  color: var(--zoom-blue);
+}
+
+.settingsNote {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.settingsItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-page);
+  font-size: 13px;
+}
+
+.settingsValue {
+  font-weight: 600;
+  color: var(--text-primary);
+}
