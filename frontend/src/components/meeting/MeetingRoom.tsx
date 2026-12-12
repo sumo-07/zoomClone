@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useWebRTC } from "@/hooks/useWebRTC";
 import { endMeeting, getMeetingChatHistory, getWaitingRoom, leaveMeeting, updateControls } from "@/lib/api";
 import type { UseMediaStreamReturn } from "@/hooks/useMediaStream";
-import type { Meeting, MeetingChatMessage, MeetingReaction, Participant } from "@/types/meeting";
+import type { ControlPayload, Meeting, MeetingChatMessage, MeetingReaction, Participant } from "@/types/meeting";
 import { ControlBar } from "./ControlBar";
 import { MeetingTopBar, type VideoViewMode } from "./MeetingTopBar";
 import { ParticipantsSidebar } from "./ParticipantsSidebar";
@@ -78,6 +78,10 @@ export function MeetingRoom({
   const reactionPositionRef = useRef(0);
   const chatOpenRef = useRef(false);
   chatOpenRef.current = isChatOpen;
+
+  const updateMeetingControls = useCallback((payload: ControlPayload) =>
+    updateControls(meeting.code, localParticipant.id, payload, participantToken),
+  [localParticipant.id, meeting.code, participantToken]);
 
   const mergeChatMessages = useCallback((messages: MeetingChatMessage[]) => {
     setChatMessages((current) => {
@@ -296,7 +300,7 @@ export function MeetingRoom({
   const refreshWaitingParticipants = useCallback(async () => {
     if (!isLocalHost) return;
     try {
-      const nextWaiting = await getWaitingRoom(meeting.code, localParticipant.id);
+      const nextWaiting = await getWaitingRoom(meeting.code, localParticipant.id, participantToken);
       const previousIds = seenWaitingIdsRef.current;
       seenWaitingIdsRef.current = new Set(nextWaiting.map((participant) => participant.id));
       setWaitingParticipants(nextWaiting);
@@ -314,7 +318,7 @@ export function MeetingRoom({
     } catch {
       setWaitingParticipants([]);
     }
-  }, [isLocalHost, localParticipant.id, meeting.code]);
+  }, [isLocalHost, localParticipant.id, meeting.code, participantToken]);
 
   useEffect(() => {
     if (!isLocalHost) return;
@@ -325,12 +329,12 @@ export function MeetingRoom({
 
   const handleWaitingRoomAction = useCallback(async (action: "admit" | "deny", participantId: string) => {
     setWaitingNotifications((current) => current.filter((participant) => participant.id !== participantId));
-    await updateControls(meeting.code, localParticipant.id, {
+    await updateMeetingControls({
       action,
       target_participant_id: participantId,
     });
     await refreshWaitingParticipants();
-  }, [localParticipant.id, meeting.code, refreshWaitingParticipants]);
+  }, [refreshWaitingParticipants, updateMeetingControls]);
 
   const isInitialConnecting = !hasConnectedOnce && !isConnected;
 
@@ -386,7 +390,7 @@ export function MeetingRoom({
     if (!media.hasAudioTrack) {
       if (!(await media.enableMicrophone())) return;
       try {
-        await updateControls(meeting.code, localParticipant.id, { action: "toggle_mute" });
+        await updateMeetingControls({ action: "toggle_mute" });
       } catch {
         // Non-fatal; the WebSocket state will reconcile it.
       }
@@ -394,7 +398,7 @@ export function MeetingRoom({
     }
     media.toggleMic();
     try {
-      await updateControls(meeting.code, localParticipant.id, {
+      await updateMeetingControls({
         action: "toggle_mute",
       });
     } catch {
@@ -407,7 +411,7 @@ export function MeetingRoom({
     if (!media.hasVideoTrack) {
       if (!(await media.enableCamera())) return;
       try {
-        await updateControls(meeting.code, localParticipant.id, { action: "toggle_video" });
+        await updateMeetingControls({ action: "toggle_video" });
       } catch {
         // Non-fatal.
       }
@@ -415,7 +419,7 @@ export function MeetingRoom({
     }
     media.toggleCamera();
     try {
-      await updateControls(meeting.code, localParticipant.id, {
+      await updateMeetingControls({
         action: "toggle_video",
       });
     } catch {
@@ -429,7 +433,7 @@ export function MeetingRoom({
     permissionKey?: "unmute_self" | "start_video" | "chat" | "rename_self",
   ) => {
     try {
-      await updateControls(meeting.code, localParticipant.id, {
+      await updateMeetingControls({
         action,
         enabled,
         ...(permissionKey ? { permission_key: permissionKey } : {}),
@@ -453,7 +457,7 @@ export function MeetingRoom({
 
   const handleChatPermissionChange = async (permission: NonNullable<Meeting["chat_permission"]>) => {
     try {
-      await updateControls(meeting.code, localParticipant.id, { action: "set_chat_permission", chat_permission: permission });
+      await updateMeetingControls({ action: "set_chat_permission", chat_permission: permission });
       setChatPermission(permission);
       setChatLoadError(null);
     } catch (reason) {
@@ -488,7 +492,7 @@ export function MeetingRoom({
       media.toggleCamera();
     }
     try {
-      await updateControls(meeting.code, localParticipant.id, { action: "toggle_video" });
+      await updateMeetingControls({ action: "toggle_video" });
     } catch {
       // The live room state will reconcile this request.
     }
@@ -496,7 +500,7 @@ export function MeetingRoom({
 
   const handleHostToggleParticipantMic = async (targetId: string) => {
     try {
-      await updateControls(meeting.code, localParticipant.id, {
+      await updateMeetingControls({
         action: "toggle_mute",
         target_participant_id: targetId,
       });
@@ -507,7 +511,7 @@ export function MeetingRoom({
 
   const handleHostToggleParticipantCamera = async (targetId: string) => {
     try {
-      await updateControls(meeting.code, localParticipant.id, {
+      await updateMeetingControls({
         action: "toggle_video",
         target_participant_id: targetId,
       });
@@ -517,14 +521,14 @@ export function MeetingRoom({
   };
 
   const handleHostAskStartVideo = async (targetId: string) => {
-    await updateControls(meeting.code, localParticipant.id, {
+    await updateMeetingControls({
       action: "ask_start_video",
       target_participant_id: targetId,
     }).catch(() => undefined);
   };
 
   const handleHostRename = async (targetId: string, name: string) => {
-    await updateControls(meeting.code, localParticipant.id, {
+    await updateMeetingControls({
       action: "rename",
       target_participant_id: targetId,
       display_name: name,
@@ -532,14 +536,14 @@ export function MeetingRoom({
   };
 
   const handleMakeHost = async (targetId: string) => {
-    await updateControls(meeting.code, localParticipant.id, {
+    await updateMeetingControls({
       action: "make_host",
       target_participant_id: targetId,
     }).catch(() => undefined);
   };
 
   const handleMoveToWaitingRoom = async (targetId: string) => {
-    await updateControls(meeting.code, localParticipant.id, {
+    await updateMeetingControls({
       action: "put_in_waiting_room",
       target_participant_id: targetId,
     }).catch(() => undefined);
@@ -547,7 +551,7 @@ export function MeetingRoom({
   };
 
   const handleToggleMultiPin = async (targetId: string) => {
-    await updateControls(meeting.code, localParticipant.id, {
+    await updateMeetingControls({
       action: "allow_multi_pin",
       target_participant_id: targetId,
     }).catch(() => undefined);
@@ -565,7 +569,7 @@ export function MeetingRoom({
 
   const handleHostRemoveParticipant = async (targetId: string) => {
     try {
-      await updateControls(meeting.code, localParticipant.id, {
+      await updateMeetingControls({
         action: "remove",
         target_participant_id: targetId,
       });
@@ -576,7 +580,7 @@ export function MeetingRoom({
 
   const handleHostMuteAll = async () => {
     try {
-      await updateControls(meeting.code, localParticipant.id, {
+      await updateMeetingControls({
         action: "mute_all",
       });
     } catch {
@@ -588,7 +592,7 @@ export function MeetingRoom({
     disconnect();
     media.stopAllTracks();
     try {
-      await leaveMeeting(meeting.code, localParticipant.id);
+      await leaveMeeting(meeting.code, localParticipant.id, participantToken);
     } catch {
       // Proceed to dashboard regardless
     }
@@ -599,7 +603,7 @@ export function MeetingRoom({
     disconnect();
     media.stopAllTracks();
     try {
-      await endMeeting(meeting.code, localParticipant.id);
+      await endMeeting(meeting.code, localParticipant.id, participantToken);
     } catch {
       // Proceed to dashboard
     }

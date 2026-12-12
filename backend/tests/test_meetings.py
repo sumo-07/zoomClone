@@ -13,6 +13,29 @@ from app.services import meeting_service
 from app.services.ws_manager import ws_manager
 
 
+class ParticipantAwareTestClient(TestClient):
+    """Attach issued participant tokens to test requests that model the app client."""
+
+    def __init__(self, *args, **kwargs):
+        self.participant_tokens: dict[str, str] = {}
+        super().__init__(*args, **kwargs)
+
+    def request(self, method, url, *args, **kwargs):
+        headers = dict(kwargs.get("headers") or {})
+        participant_id = headers.get("X-Participant-Id")
+        if participant_id and "X-Participant-Token" not in headers:
+            token = self.participant_tokens.get(participant_id)
+            if token:
+                headers["X-Participant-Token"] = token
+        kwargs["headers"] = headers
+        response = super().request(method, url, *args, **kwargs)
+        if method.upper() == "POST" and url.rstrip("/").endswith("/join") and response.is_success:
+            result = response.json()
+            if result.get("participant_id") and result.get("participant_token"):
+                self.participant_tokens[result["participant_id"]] = result["participant_token"]
+        return response
+
+
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     """Provide a TestClient backed by an isolated temporary SQLite database."""
@@ -35,7 +58,7 @@ def client(tmp_path, monkeypatch):
             db.close()
 
     app.dependency_overrides[database.get_db] = override_get_db
-    with TestClient(app) as test_client:
+    with ParticipantAwareTestClient(app) as test_client:
         yield test_client
 
     for task in list(meeting_service._auto_end_timers.values()):

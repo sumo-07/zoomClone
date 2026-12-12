@@ -9,7 +9,11 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.auth import COOKIE_NAME, get_current_identity, get_current_user
-from app.core.participant_auth import create_participant_token, verify_participant_token
+from app.core.participant_auth import (
+    create_participant_token,
+    require_participant_token,
+    verify_participant_token,
+)
 from app.models.chat_message import ChatMessage
 from app.models.meeting import Meeting
 from app.models.participant import Participant
@@ -266,9 +270,11 @@ def get_meeting_passcode(
 def get_waiting_room(
     code: str,
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> list[ParticipantOut]:
     meeting = _get_meeting_or_404(db, code)
+    require_participant_token(x_participant_token, x_participant_id or "", meeting.id)
     host = db.query(Participant).filter(
         Participant.id == x_participant_id,
         Participant.meeting_id == meeting.id,
@@ -499,6 +505,7 @@ async def update_controls(
     code: str,
     payload: ControlRequest,
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> dict:
     """Handle self media toggles and host-only moderation controls."""
@@ -516,6 +523,9 @@ async def update_controls(
     )
     if caller is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    require_participant_token(x_participant_token, x_participant_id, meeting.id)
+    if caller.is_removed or caller.is_waiting:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active meeting participant required")
 
     action = payload.action
     target_id = payload.target_participant_id
@@ -849,12 +859,14 @@ async def report_participant(
     code: str,
     payload: ParticipantReportRequest,
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> dict:
     """Persist a participant report submitted by an active meeting attendee."""
     meeting = _get_meeting_or_404(db, code)
     if not x_participant_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    require_participant_token(x_participant_token, x_participant_id, meeting.id)
     reporter = db.query(Participant).filter(
         Participant.id == x_participant_id,
         Participant.meeting_id == meeting.id,
@@ -885,6 +897,7 @@ async def leave_meeting(
     code: str,
     payload: LeaveMeetingRequest | None = Body(default=None),
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Leave a meeting, notify peers, and start auto-end grace timer if empty."""
@@ -892,6 +905,7 @@ async def leave_meeting(
     participant_id = x_participant_id or (payload.participant_id if payload else None)
     if not participant_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    require_participant_token(x_participant_token, participant_id, meeting.id)
 
     participant = (
         db.query(Participant)

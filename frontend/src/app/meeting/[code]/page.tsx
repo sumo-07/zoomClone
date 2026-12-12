@@ -301,7 +301,7 @@ export default function MeetingPage() {
         }}
         onLeave={() => {
           if (waitingStatus === "waiting") {
-            void leaveMeeting(meetingCode, waitingState.participantId);
+            void leaveMeeting(meetingCode, waitingState.participantId, waitingState.participantToken);
           }
           media.stopAllTracks();
           router.push("/");

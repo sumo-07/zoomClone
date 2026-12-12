@@ -381,11 +381,12 @@ export async function joinMeeting(
 
 export async function getWaitingRoom(
   code: string,
-  participantId: string
+  participantId: string,
+  participantToken: string,
 ): Promise<Participant[]> {
   const data = await request<RawParticipant[]>(
     `/api/meetings/${encodeURIComponent(code)}/waiting-room`,
-    { headers: { "X-Participant-Id": participantId } }
+    { headers: { "X-Participant-Id": participantId, "X-Participant-Token": participantToken } }
   );
   return data.map(normalizeParticipant);
 }
@@ -402,11 +403,12 @@ export async function getWaitingRoomStatus(
   return data.status;
 }
 
-export function leaveMeeting(code: string, participantId: string): Promise<void> {
+export function leaveMeeting(code: string, participantId: string, participantToken: string): Promise<void> {
   return request<void>(`/api/meetings/${encodeURIComponent(code)}/leave`, {
     method: "POST",
     headers: {
       "X-Participant-Id": participantId,
+      "X-Participant-Token": participantToken,
     },
     body: JSON.stringify({ participant_id: participantId }),
   });
@@ -415,12 +417,14 @@ export function leaveMeeting(code: string, participantId: string): Promise<void>
 export function updateControls(
   code: string,
   participantId: string,
-  payload: ControlPayload
+  payload: ControlPayload,
+  participantToken: string,
 ): Promise<void> {
   return request<void>(`/api/meetings/${encodeURIComponent(code)}/controls`, {
     method: "PATCH",
     headers: {
       "X-Participant-Id": participantId,
+      "X-Participant-Token": participantToken,
     },
     body: JSON.stringify(payload),
   });
@@ -429,6 +433,7 @@ export function updateControls(
 export async function reportParticipant(
   code: string,
   participantId: string,
+  participantToken: string,
   payload: {
     target_participant_id: string;
     reason: "disruptive" | "inappropriate" | "spam" | "other";
@@ -437,11 +442,11 @@ export async function reportParticipant(
 ): Promise<void> {
   await request(`/api/meetings/${encodeURIComponent(code)}/reports`, {
     method: "POST",
-    headers: { "X-Participant-Id": participantId },
+    headers: { "X-Participant-Id": participantId, "X-Participant-Token": participantToken },
     body: JSON.stringify(payload),
   });
 }
 
-export function endMeeting(code: string, participantId: string): Promise<void> {
-  return updateControls(code, participantId, { action: "end" });
+export function endMeeting(code: string, participantId: string, participantToken: string): Promise<void> {
+  return updateControls(code, participantId, { action: "end" }, participantToken);
 }

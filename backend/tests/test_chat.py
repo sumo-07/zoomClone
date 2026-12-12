@@ -134,7 +134,7 @@ def test_chat_history_rejects_a_forged_participant_id(client):
     assert response.status_code == 403
     missing_token = client.get(
         f"/api/meetings/{meeting['meeting_code']}/chat",
-        headers={"X-Participant-Id": first_id},
+        headers={"X-Participant-Id": first_id, "X-Participant-Token": ""},
     )
     assert missing_token.status_code == 403
 
@@ -145,6 +145,42 @@ def test_websocket_rejects_a_participant_id_without_its_signed_token(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(url):
             pass
+
+
+def test_controls_reject_a_forged_host_participant_id(client):
+    meeting, host_id = create_room(client)
+    join_guest(client, meeting["meeting_code"], "Guest")
+    response = client.patch(
+        f"/api/meetings/{meeting['meeting_code']}/controls",
+        headers={"X-Participant-Id": host_id, "X-Participant-Token": ""},
+        json={"action": "set_chat_permission", "chat_permission": "no_one"},
+    )
+    assert response.status_code == 403
+    assert client.get(f"/api/meetings/{meeting['meeting_code']}").json()["meeting"]["chat_permission"] == "everyone_publicly_and_privately"
+
+
+def test_waiting_room_leave_and_report_routes_require_the_matching_token(client):
+    meeting, host_id = create_room(client)
+    guest_id = join_guest(client, meeting["meeting_code"], "Guest")
+    host_token = _participant_tokens[host_id]
+    code = meeting["meeting_code"]
+
+    waiting_list = client.get(
+        f"/api/meetings/{code}/waiting-room",
+        headers={"X-Participant-Id": host_id, "X-Participant-Token": _participant_tokens[guest_id]},
+    )
+    assert waiting_list.status_code == 403
+    leave = client.post(
+        f"/api/meetings/{code}/leave",
+        headers={"X-Participant-Id": guest_id, "X-Participant-Token": host_token},
+    )
+    assert leave.status_code == 403
+    report = client.post(
+        f"/api/meetings/{code}/reports",
+        headers={"X-Participant-Id": guest_id, "X-Participant-Token": host_token},
+        json={"target_participant_id": host_id, "reason": "spam"},
+    )
+    assert report.status_code == 403
 
 
 @pytest.mark.parametrize(
@@ -370,7 +406,7 @@ def test_message_rate_limit_and_signed_in_host_history_after_meeting(client):
     ended = client.patch(
         f"/api/meetings/{meeting['meeting_code']}/controls",
         json={"action": "end"},
-        headers={"X-Participant-Id": host_id},
+        headers=participant_headers(host_id),
     )
     assert ended.status_code == 200
     history_url = f"/api/meetings/{meeting['meeting_code']}/chat"
