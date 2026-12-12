@@ -11,6 +11,22 @@ import { isSameDay, toDateKey } from "@/lib/meeting";
 import styles from "./MiniCalendar.module.css";
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
+const MONTH_SHORT_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+type PickerMode = "days" | "months" | "years";
 
 interface MiniCalendarProps {
   selectedDate: Date;
@@ -57,16 +73,26 @@ export function MiniCalendar({
   const [viewMonth, setViewMonth] = useState(
     () => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
   );
+  const [mode, setMode] = useState<PickerMode>("days");
 
-  // Sync displayed month when selectedDate moves to another month/year
+  // Sync displayed month and reset to day view when selectedDate moves externally
   const selectedYear = selectedDate.getFullYear();
   const selectedMonthIndex = selectedDate.getMonth();
   useEffect(() => {
     setViewMonth(new Date(selectedYear, selectedMonthIndex, 1));
+    setMode("days");
   }, [selectedYear, selectedMonthIndex]);
 
   const today = useMemo(() => new Date(), []);
   const cells = useMemo(() => buildMonthGrid(viewMonth), [viewMonth]);
+
+  const viewYear = viewMonth.getFullYear();
+  const decadeStart = Math.floor(viewYear / 10) * 10;
+  const decadeEnd = decadeStart + 9;
+  const yearsGrid = useMemo(
+    () => Array.from({ length: 12 }, (_, i) => decadeStart - 1 + i),
+    [decadeStart]
+  );
 
   const monthLabel = viewMonth.toLocaleDateString([], {
     month: "long",
@@ -86,95 +112,207 @@ export function MiniCalendar({
           <button
             type="button"
             className={styles.navBtn}
-            onClick={() => shiftMonth(-12)}
-            aria-label="Previous year"
-            title="Previous year"
+            onClick={() => shiftMonth(mode === "years" ? -120 : -12)}
+            aria-label={mode === "years" ? "Previous decade" : "Previous year"}
+            title={mode === "years" ? "Previous decade" : "Previous year"}
           >
             <ChevronsLeftIcon size={13} />
           </button>
-          <button
-            type="button"
-            className={styles.navBtn}
-            onClick={() => shiftMonth(-1)}
-            aria-label="Previous month"
-            title="Previous month"
-          >
-            <ChevronLeftIcon size={13} />
-          </button>
+          {mode === "days" && (
+            <button
+              type="button"
+              className={styles.navBtn}
+              onClick={() => shiftMonth(-1)}
+              aria-label="Previous month"
+              title="Previous month"
+            >
+              <ChevronLeftIcon size={13} />
+            </button>
+          )}
         </div>
 
-        <span className={styles.monthTitle}>{monthLabel}</span>
+        {mode === "days" && (
+          <button
+            type="button"
+            className={styles.titleBtn}
+            onClick={() => setMode("months")}
+            aria-label={`Select month, currently ${monthLabel}`}
+          >
+            {monthLabel}
+          </button>
+        )}
+
+        {mode === "months" && (
+          <button
+            type="button"
+            className={styles.titleBtn}
+            onClick={() => setMode("years")}
+            aria-label={`Select year, currently ${viewYear}`}
+          >
+            {viewYear}
+          </button>
+        )}
+
+        {mode === "years" && (
+          <span className={styles.decadeTitle}>
+            {decadeStart} – {decadeEnd}
+          </span>
+        )}
 
         <div className={styles.navGroup}>
+          {mode === "days" && (
+            <button
+              type="button"
+              className={styles.navBtn}
+              onClick={() => shiftMonth(1)}
+              aria-label="Next month"
+              title="Next month"
+            >
+              <ChevronRightIcon size={13} />
+            </button>
+          )}
           <button
             type="button"
             className={styles.navBtn}
-            onClick={() => shiftMonth(1)}
-            aria-label="Next month"
-            title="Next month"
-          >
-            <ChevronRightIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className={styles.navBtn}
-            onClick={() => shiftMonth(12)}
-            aria-label="Next year"
-            title="Next year"
+            onClick={() => shiftMonth(mode === "years" ? 120 : 12)}
+            aria-label={mode === "years" ? "Next decade" : "Next year"}
+            title={mode === "years" ? "Next decade" : "Next year"}
           >
             <ChevronsRightIcon size={13} />
           </button>
         </div>
       </div>
 
-      <div className={styles.weekdayRow} aria-hidden="true">
-        {WEEKDAYS.map((day, idx) => (
-          <span key={`${day}-${idx}`} className={styles.weekdayCell}>
-            {day}
-          </span>
-        ))}
-      </div>
+      {mode === "days" && (
+        <>
+          <div className={styles.weekdayRow} aria-hidden="true">
+            {WEEKDAYS.map((day, idx) => (
+              <span key={`${day}-${idx}`} className={styles.weekdayCell}>
+                {day}
+              </span>
+            ))}
+          </div>
 
-      <div className={styles.grid} role="grid" aria-label={monthLabel}>
-        {cells.map((cell) => {
-          const isSelected = isSameDay(cell.date, selectedDate);
-          const isToday = isSameDay(cell.date, today);
-          const hasMeeting = markedDates?.has(cell.key) ?? false;
+          <div className={styles.grid} role="grid" aria-label={monthLabel}>
+            {cells.map((cell) => {
+              const isSelected = isSameDay(cell.date, selectedDate);
+              const isToday = isSameDay(cell.date, today);
+              const hasMeeting = markedDates?.has(cell.key) ?? false;
 
-          const btnClasses = [
-            styles.dayBtn,
-            !cell.inCurrentMonth ? styles.outsideMonth : "",
-            isToday && !isSelected ? styles.todayCell : "",
-            isSelected ? styles.selectedCell : "",
-          ]
-            .filter(Boolean)
-            .join(" ");
+              const btnClasses = [
+                styles.dayBtn,
+                !cell.inCurrentMonth ? styles.outsideMonth : "",
+                isToday && !isSelected ? styles.todayCell : "",
+                isSelected ? styles.selectedCell : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
 
-          return (
-            <button
-              key={cell.key}
-              type="button"
-              className={btnClasses}
-              onClick={() => onSelectDate(cell.date)}
-              aria-label={cell.date.toLocaleDateString([], {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-                year: "numeric",
-              })}
-              aria-pressed={isSelected}
-            >
-              <span className={styles.dayNum}>{cell.dayNumber}</span>
-              {hasMeeting && (
-                <span
-                  className={`${styles.dot} ${isSelected ? styles.dotSelected : ""}`}
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  className={btnClasses}
+                  onClick={() => onSelectDate(cell.date)}
+                  aria-label={cell.date.toLocaleDateString([], {
+                    weekday: "long",
+                    month: "long",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                  aria-pressed={isSelected}
+                >
+                  <span className={styles.dayNum}>{cell.dayNumber}</span>
+                  {hasMeeting && (
+                    <span
+                      className={`${styles.dot} ${isSelected ? styles.dotSelected : ""}`}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {mode === "months" && (
+        <div
+          className={styles.pickerGrid}
+          role="grid"
+          aria-label={`Months in ${viewYear}`}
+        >
+          {MONTH_SHORT_NAMES.map((label, monthIdx) => {
+            const isSelected =
+              viewYear === selectedYear && monthIdx === selectedMonthIndex;
+            const isCurrent =
+              viewYear === today.getFullYear() && monthIdx === today.getMonth();
+
+            const cellClasses = [
+              styles.pickerCell,
+              isCurrent && !isSelected ? styles.pickerCellToday : "",
+              isSelected ? styles.pickerCellSelected : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+
+            return (
+              <button
+                key={label}
+                type="button"
+                className={cellClasses}
+                onClick={() => {
+                  setViewMonth(new Date(viewYear, monthIdx, 1));
+                  setMode("days");
+                }}
+                aria-label={`${label} ${viewYear}`}
+                aria-pressed={isSelected}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {mode === "years" && (
+        <div
+          className={styles.pickerGrid}
+          role="grid"
+          aria-label={`Years ${decadeStart} to ${decadeEnd}`}
+        >
+          {yearsGrid.map((year) => {
+            const isOutside = year < decadeStart || year > decadeEnd;
+            const isSelected = year === selectedYear;
+            const isCurrent = year === today.getFullYear();
+
+            const cellClasses = [
+              styles.pickerCell,
+              isOutside ? styles.pickerCellOutside : "",
+              isCurrent && !isSelected ? styles.pickerCellToday : "",
+              isSelected ? styles.pickerCellSelected : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+
+            return (
+              <button
+                key={year}
+                type="button"
+                className={cellClasses}
+                onClick={() => {
+                  setViewMonth(new Date(year, viewMonth.getMonth(), 1));
+                  setMode("months");
+                }}
+                aria-label={String(year)}
+                aria-pressed={isSelected}
+              >
+                {year}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
