@@ -228,6 +228,7 @@ def test_scheduled_and_recurring_meeting_ids_expire_after_their_windows(client: 
             "scheduled_at": (now - timedelta(days=31)).isoformat(),
         },
     ).json()
+    assert client.get(f"/api/meetings/{expired_scheduled['meeting_code']}").status_code == 410
     scheduled_attempt = client.post(
         f"/api/meetings/{expired_scheduled['meeting_code']}/join",
         json={"display_name": "Host", "host_token": expired_scheduled["host_token"]},
@@ -243,6 +244,7 @@ def test_scheduled_and_recurring_meeting_ids_expire_after_their_windows(client: 
             "recurrence_count": 1,
         },
     ).json()
+    assert client.get(f"/api/meetings/{expired_recurring['meeting_code']}").status_code == 410
     recurring_attempt = client.post(
         f"/api/meetings/{expired_recurring['meeting_code']}/join",
         json={"display_name": "Host", "host_token": expired_recurring["host_token"]},
@@ -274,6 +276,62 @@ def test_recurring_meeting_uses_one_id_and_lists_each_occurrence(client: TestCli
     assert {meeting["meeting_code"] for meeting in occurrences} == {series["meeting_code"]}
 
 
+def test_host_can_edit_full_settings_for_the_same_recurring_series(client: TestClient):
+    created = client.post(
+        "/api/meetings",
+        json={
+            "title": "Planning",
+            "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+            "timezone_name": "UTC",
+            "recurrence": "weekly",
+            "recurrence_count": 3,
+        },
+    ).json()
+    code = created["meeting_code"]
+    token = created["host_token"]
+    changes = {
+        "title": "Updated planning",
+        "description": "Updated agenda",
+        "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=3)).isoformat(),
+        "duration_minutes": 60,
+        "timezone_name": "UTC",
+        "recurrence": "weekly",
+        "recurrence_count": 5,
+        "invitees": "Alex, Guest",
+        "passcode": "123456",
+        "waiting_room": True,
+        "host_video": False,
+        "participant_video": False,
+        "audio_type": "computer",
+        "join_before_host_minutes": 10,
+        "mute_on_entry": True,
+        "record_locally": True,
+    }
+    forbidden = client.put(f"/api/meetings/{code}", json=changes)
+    assert forbidden.status_code == 403
+
+    updated = client.put(
+        f"/api/meetings/{code}",
+        headers={"X-Host-Token": token},
+        json=changes,
+    )
+    assert updated.status_code == 200
+    data = updated.json()
+    assert data["meeting_code"] == code
+    assert data["title"] == "Updated planning"
+    assert data["description"] == "Updated agenda"
+    assert data["recurrence_count"] == 5
+    assert data["waiting_room"] is True
+    assert data["host_video"] is False
+    assert data["participant_video"] is False
+    assert data["join_before_host_minutes"] == 10
+    assert data["mute_on_entry"] is True
+    assert data["record_locally"] is True
+    dashboard = client.get("/api/meetings").json()
+    occurrences = [meeting for meeting in dashboard["upcoming"] if meeting["meeting_code"] == code]
+    assert len(occurrences) == 5
+
+
 def test_join_validation_and_host_starts_scheduled_meeting(client: TestClient):
     missing = client.post("/api/meetings/0000000000/join", json={"display_name": "Guest"})
     assert missing.status_code == 404
@@ -295,6 +353,18 @@ def test_join_validation_and_host_starts_scheduled_meeting(client: TestClient):
     assert body["role"] == "host"
     assert body["meeting"]["status"] == "live"
     assert len(body["participants"]) == 1
+
+
+def test_random_meeting_url_does_not_create_a_meeting(client: TestClient):
+    code = "random-meeting-text"
+    assert client.get(f"/api/meetings/{code}").status_code == 404
+    joined = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Guest"},
+    )
+    assert joined.status_code == 404
+    meetings = client.get("/api/meetings").json()
+    assert all(meeting["meeting_code"] != code for meeting in meetings["upcoming"] + meetings["recent"])
 
 
 def test_host_mute_specific_participant_and_no_force_unmute(client: TestClient):
@@ -430,7 +500,7 @@ def test_mute_all_and_remove_and_end(client: TestClient):
         json={"action": "end"},
     )
     assert ended.status_code == 200
-    assert client.get(f"/api/meetings/{code}").json()["meeting"]["status"] == "ended"
+    assert client.get(f"/api/meetings/{code}").status_code == 410
 
 
 def test_leave_and_auto_end_grace_timer(client: TestClient, monkeypatch):
@@ -451,7 +521,7 @@ def test_leave_and_auto_end_grace_timer(client: TestClient, monkeypatch):
 
     # Wait briefly for the 0.05s grace timer to fire inside the ASGI event loop
     time.sleep(0.15)
-    assert client.get(f"/api/meetings/{code}").json()["meeting"]["status"] == "ended"
+    assert client.get(f"/api/meetings/{code}").status_code == 410
 
 
 def test_websocket_signaling_and_disconnect(client: TestClient):
@@ -485,6 +555,8 @@ def test_websocket_signaling_and_disconnect(client: TestClient):
 
         # ws2 disconnected without /leave -> ws1 should receive peer-left
         left_msg = ws1.receive_json()
+        while left_msg.get("type") == "ping":
+            left_msg = ws1.receive_json()
         assert left_msg == {"type": "peer-left", "participant_id": p2}
 
 

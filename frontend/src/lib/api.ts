@@ -194,6 +194,21 @@ export async function createMeeting(payload: CreateMeetingRequest): Promise<Meet
   return normalizeMeeting(data);
 }
 
+export async function updateMeeting(
+  code: string,
+  payload: CreateMeetingRequest
+): Promise<Meeting> {
+  if (typeof window === "undefined") throw new Error("Host access is required to edit this meeting.");
+  const hostToken = window.sessionStorage.getItem(`zoom_host_token_${code}`);
+  if (!hostToken) throw new Error("Host access is required to edit this meeting.");
+  const data = await request<RawMeeting>(`/api/meetings/${encodeURIComponent(code)}`, {
+    method: "PUT",
+    headers: { "X-Host-Token": hostToken },
+    body: JSON.stringify(payload),
+  });
+  return normalizeMeeting(data);
+}
+
 export async function getMeeting(code: string): Promise<Meeting> {
   const data = await request<RawMeeting | { meeting: RawMeeting }>(
     `/api/meetings/${encodeURIComponent(code)}`

@@ -20,6 +20,8 @@ export interface UseMediaStreamReturn {
   hasVideoTrack: boolean;
   toggleMic: () => boolean;
   toggleCamera: () => boolean;
+  enableMicrophone: () => Promise<boolean>;
+  enableCamera: () => Promise<boolean>;
   setMutedState: (muted: boolean) => void;
   startScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => Promise<boolean>;
   stopScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => void;
@@ -174,6 +176,20 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     return nextOff;
   }, []);
 
+  const enableMicrophone = useCallback(async (): Promise<boolean> => {
+    const acquired = await requestMedia();
+    if (!acquired || !cameraStreamRef.current?.getAudioTracks().length) return false;
+    if (isMutedRef.current) setMutedState(false);
+    return true;
+  }, [requestMedia, setMutedState]);
+
+  const enableCamera = useCallback(async (): Promise<boolean> => {
+    const acquired = await requestMedia();
+    if (!acquired || !cameraStreamRef.current?.getVideoTracks().length) return false;
+    if (isCameraOffRef.current) toggleCamera();
+    return true;
+  }, [requestMedia, toggleCamera]);
+
   const stopScreenShare = useCallback(
     (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => {
       const screen = screenStreamRef.current;
@@ -254,6 +270,8 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     hasVideoTrack,
     toggleMic,
     toggleCamera,
+    enableMicrophone,
+    enableCamera,
     setMutedState,
     startScreenShare,
     stopScreenShare,
