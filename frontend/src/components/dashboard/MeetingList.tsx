@@ -372,6 +372,7 @@ export function MeetingList({
               const isCopied = copiedCode === meeting.code;
               const isActive = meeting.status === "active";
               const isEnded = meeting.status === "ended";
+              const isExpired = !isActive && isMeetingExpired(meeting, nowMs || Date.now());
               const hostName = meeting.host_name?.trim() || "Alex Morgan";
               const meetingDate = getMeetingDate(meeting);
               const isTodayMeeting =
@@ -437,7 +438,11 @@ export function MeetingList({
                     </div>
 
                     <div className={styles.actions}>
-                      {!isEnded ? (
+                      {isExpired ? (
+                        <button type="button" className={styles.rejoinBtn} disabled title="This meeting has expired">
+                          Expired
+                        </button>
+                      ) : !isEnded ? (
                         <button
                           type="button"
                           className={styles.startBtn}
@@ -460,7 +465,7 @@ export function MeetingList({
                           Start
                         </button>
                       ) : (
-                        <button type="button" className={styles.rejoinBtn} disabled title="This meeting ID has expired">
+                        <button type="button" className={styles.rejoinBtn} disabled title="This meeting has expired">
                           Expired
                         </button>
                       )}
