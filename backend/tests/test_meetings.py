@@ -285,6 +285,34 @@ def test_host_can_restart_ended_scheduled_meeting_with_same_id(client: TestClien
     assert all(meeting["meeting_code"] != code for meeting in dashboard["recent"])
 
 
+def test_future_scheduled_meeting_moves_to_recent_after_ending(client: TestClient):
+    created = client.post(
+        "/api/meetings",
+        json={
+            "title": "Future One-Time",
+            "scheduled_at": (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+        },
+    ).json()
+    code = created["meeting_code"]
+    host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host", "host_token": created["host_token"]},
+    ).json()
+    ended = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host["participant_id"]},
+        json={"action": "end"},
+    )
+    assert ended.status_code == 200
+
+    dashboard = client.get("/api/meetings").json()
+    assert all(meeting["meeting_code"] != code for meeting in dashboard["upcoming"])
+    recent_matches = [meeting for meeting in dashboard["recent"] if meeting["meeting_code"] == code]
+    assert len(recent_matches) == 1
+    assert recent_matches[0]["status"] == "ended"
+    assert recent_matches[0]["can_restart"] is True
+
+
 def test_instant_meeting_cannot_be_restarted_after_ending(client: TestClient):
     created = client.post("/api/meetings", json={"title": "Instant", "is_instant": True}).json()
     code = created["meeting_code"]

@@ -127,6 +127,12 @@ def list_meetings(db: Session = Depends(get_db), host: User = Depends(get_curren
                     )
                 )
                 continue
+            if meeting.status == "scheduled" and meeting.ended_at is not None:
+                recent.append(
+                    MeetingOut.model_validate(meeting).model_copy(
+                        update={"status": "ended", "can_restart": meeting_service.can_restart_meeting(meeting, now)}
+                    )
+                )
             if meeting.status == "live":
                 active_start = meeting.last_started_at or meeting.scheduled_at
                 upcoming.append(
