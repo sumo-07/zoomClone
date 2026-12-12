@@ -18,6 +18,19 @@ ControlAction = Literal[
     "make_host",
     "put_in_waiting_room",
     "allow_multi_pin",
+    "set_chat_permission",
+    "set_waiting_room",
+    "set_meeting_lock",
+    "set_participant_permission",
+]
+
+ParticipantPermission = Literal["unmute_self", "start_video", "chat", "rename_self"]
+
+ChatPermission = Literal[
+    "no_one",
+    "host_only",
+    "everyone_publicly",
+    "everyone_publicly_and_privately",
 ]
 
 
@@ -35,6 +48,11 @@ class MeetingCreate(BaseModel):
     invitees: str | None = Field(default=None, max_length=4000)
     passcode: str | None = Field(default=None, min_length=6, max_length=6, pattern=r"^\d{6}$")
     waiting_room: bool = False
+    is_locked: bool = False
+    participants_can_unmute: bool = True
+    participants_can_start_video: bool = True
+    participants_can_chat: bool = True
+    participants_can_rename_self: bool = True
     host_video: bool = True
     participant_video: bool = True
     audio_type: Literal["computer", "telephone", "both"] = "computer"
@@ -62,12 +80,18 @@ class MeetingOut(BaseModel):
     series_id: str | None = None
     invitees: str | None = None
     waiting_room: bool = False
+    is_locked: bool = False
+    participants_can_unmute: bool = True
+    participants_can_start_video: bool = True
+    participants_can_chat: bool = True
+    participants_can_rename_self: bool = True
     host_video: bool = True
     participant_video: bool = True
     audio_type: str = "computer"
     join_before_host_minutes: int = 5
     mute_on_entry: bool = False
     record_locally: bool = False
+    chat_permission: ChatPermission = "everyone_publicly_and_privately"
     requires_passcode: bool = False
     last_started_at: datetime | None = None
     restart_expires_at: datetime | None = None
@@ -113,6 +137,7 @@ class JoinMeetingRequest(BaseModel):
     is_host: bool = False
     host_token: str | None = None
     participant_id: str | None = None
+    participant_token: str | None = None
     occurrence_at: datetime | None = None
     passcode: str | None = None
     is_muted: bool = False
@@ -123,6 +148,7 @@ class JoinMeetingResponse(BaseModel):
     """Response after joining a meeting room."""
 
     participant_id: str
+    participant_token: str
     role: str
     participant: ParticipantOut
     meeting: MeetingOut
@@ -137,6 +163,9 @@ class ControlRequest(BaseModel):
     action: ControlAction
     target_participant_id: str | None = None
     display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    chat_permission: ChatPermission | None = None
+    enabled: bool | None = None
+    permission_key: ParticipantPermission | None = None
 
 
 class ParticipantReportRequest(BaseModel):

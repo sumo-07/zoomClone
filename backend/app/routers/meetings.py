@@ -3,12 +3,18 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Body, Cookie, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.auth import get_current_identity, get_current_user
+from app.core.auth import COOKIE_NAME, get_current_identity, get_current_user
+from app.core.participant_auth import (
+    create_participant_token,
+    require_participant_token,
+    verify_participant_token,
+)
+from app.models.chat_message import ChatMessage
 from app.models.meeting import Meeting
 from app.models.participant import Participant
 from app.models.participant_report import ParticipantReport
@@ -27,6 +33,7 @@ from app.schemas.meeting import (
 )
 from app.schemas.participant import ParticipantOut
 from app.services import meeting_service
+from app.services.chat_service import active_participant, serialize_message
 from app.services.livekit_service import create_livekit_token
 from app.services.ws_manager import ws_manager
 
@@ -50,6 +57,17 @@ def _get_meeting_or_404(db: Session, code: str) -> Meeting:
 
 def _participant_payload(participant: Participant) -> dict:
     return ParticipantOut.model_validate(participant).model_dump(mode="json")
+
+
+def _meeting_settings_payload(meeting: Meeting) -> dict[str, bool]:
+    return {
+        "waiting_room": meeting.waiting_room,
+        "is_locked": meeting.is_locked,
+        "participants_can_unmute": meeting.participants_can_unmute,
+        "participants_can_start_video": meeting.participants_can_start_video,
+        "participants_can_chat": meeting.participants_can_chat,
+        "participants_can_rename_self": meeting.participants_can_rename_self,
+    }
 
 
 def _meeting_id_is_expired(db: Session, meeting: Meeting, now: datetime) -> bool:
@@ -252,9 +270,11 @@ def get_meeting_passcode(
 def get_waiting_room(
     code: str,
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> list[ParticipantOut]:
     meeting = _get_meeting_or_404(db, code)
+    require_participant_token(x_participant_token, x_participant_id or "", meeting.id)
     host = db.query(Participant).filter(
         Participant.id == x_participant_id,
         Participant.meeting_id == meeting.id,
@@ -276,9 +296,12 @@ def get_waiting_room(
 def get_waiting_room_status(
     code: str,
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     meeting = _get_meeting_or_404(db, code)
+    if not x_participant_id or not verify_participant_token(x_participant_token, x_participant_id, meeting.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="A valid meeting participant session is required.")
     participant = db.query(Participant).filter(
         Participant.id == x_participant_id,
         Participant.meeting_id == meeting.id,
@@ -322,7 +345,10 @@ def delete_meeting(
 
 @router.post("/{code}/join", response_model=JoinMeetingResponse)
 def join_meeting(
-    code: str, payload: JoinMeetingRequest, db: Session = Depends(get_db)
+    code: str,
+    payload: JoinMeetingRequest,
+    zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
+    db: Session = Depends(get_db),
 ) -> JoinMeetingResponse:
     """Join an active or scheduled meeting as host or participant."""
     meeting = db.query(Meeting).filter(Meeting.meeting_code == code).first()
@@ -330,6 +356,13 @@ def join_meeting(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Meeting not found or ended"
         )
+    session_user_id = None
+    if zoom_session:
+        try:
+            session_user_id = get_current_identity(db=db, zoom_session=zoom_session)[0].id
+        except HTTPException:
+            # Invalid or expired cookies behave as a signed-out guest for meeting join.
+            session_user_id = None
     has_valid_host_token = bool(
         payload.host_token
         and meeting.host_secret
@@ -353,7 +386,16 @@ def join_meeting(
             raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting request is no longer active")
         if existing_participant.role == "host" and not has_valid_host_token:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+        if existing_participant.role != "host" and not verify_participant_token(
+            payload.participant_token, existing_participant.id, meeting.id
+        ):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="A valid meeting participant session is required.")
         is_host = existing_participant.role == "host"
+    if meeting.is_locked and not is_host and existing_participant is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The host locked this meeting. New participants cannot join.",
+        )
     now = datetime.now(timezone.utc)
     if _meeting_id_is_expired(db, meeting, now):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
@@ -410,6 +452,7 @@ def join_meeting(
     if existing_participant is None:
         participant = Participant(
             meeting_id=meeting.id,
+            user_id=session_user_id or (meeting.host_id if is_host else None),
             display_name=payload.display_name.strip(),
             role=role,
             is_muted=payload.is_muted or (meeting.mute_on_entry and not is_host),
@@ -420,13 +463,18 @@ def join_meeting(
         db.commit()
     else:
         participant = existing_participant
+        if participant.user_id is None and session_user_id:
+            participant.user_id = session_user_id
+            db.commit()
     db.refresh(meeting)
     db.refresh(participant)
+    participant_token = create_participant_token(participant.id, meeting.id)
 
     participants = meeting_service.get_active_participants(db, meeting.id)
     if participant.is_waiting:
         return JoinMeetingResponse(
             participant_id=participant.id,
+            participant_token=participant_token,
             role=role,
             participant=participant,
             meeting=meeting,
@@ -442,6 +490,7 @@ def join_meeting(
     livekit_url = settings.LIVEKIT_URL if livekit_token else None
     return JoinMeetingResponse(
         participant_id=participant.id,
+        participant_token=participant_token,
         role=role,
         participant=participant,
         meeting=meeting,
@@ -456,6 +505,7 @@ async def update_controls(
     code: str,
     payload: ControlRequest,
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> dict:
     """Handle self media toggles and host-only moderation controls."""
@@ -473,24 +523,102 @@ async def update_controls(
     )
     if caller is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    require_participant_token(x_participant_token, x_participant_id, meeting.id)
+    if caller.left_at is not None or caller.is_removed or caller.is_waiting:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active meeting participant required")
 
     action = payload.action
     target_id = payload.target_participant_id
     is_other_target = target_id is not None and target_id != caller.id
+    is_self_rename = action == "rename" and (target_id is None or target_id == caller.id)
     requires_host = action in {
         "mute_all", "remove", "end", "ask_start_video", "admit", "deny",
-        "rename", "make_host", "put_in_waiting_room", "allow_multi_pin",
+        "make_host", "put_in_waiting_room", "allow_multi_pin", "set_chat_permission",
+        "set_waiting_room", "set_meeting_lock", "set_participant_permission",
     } or (
         action == "toggle_mute" and is_other_target
     ) or (
         action == "toggle_video" and is_other_target
+    ) or (
+        action == "rename" and not is_self_rename
     )
     if requires_host and caller.role != "host":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Host privileges required"
         )
 
+    if action == "set_waiting_room":
+        if payload.enabled is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Enabled state is required")
+        meeting.waiting_room = payload.enabled
+        if not payload.enabled:
+            db.query(Participant).filter(
+                Participant.meeting_id == meeting.id,
+                Participant.is_waiting.is_(True),
+                Participant.left_at.is_(None),
+                Participant.is_removed.is_(False),
+            ).update({Participant.is_waiting: False}, synchronize_session=False)
+        db.commit()
+        await ws_manager.broadcast(code, {"type": "meeting-settings-updated", **_meeting_settings_payload(meeting)})
+        return {"status": "ok", "waiting_room": meeting.waiting_room}
+
+    if action == "set_meeting_lock":
+        if payload.enabled is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Enabled state is required")
+        meeting.is_locked = payload.enabled
+        db.commit()
+        await ws_manager.broadcast(code, {"type": "meeting-settings-updated", **_meeting_settings_payload(meeting)})
+        return {"status": "ok", "is_locked": meeting.is_locked}
+
+    if action == "set_participant_permission":
+        if payload.permission_key is None or payload.enabled is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Permission and enabled state are required")
+        permission_attribute = {
+            "unmute_self": "participants_can_unmute",
+            "start_video": "participants_can_start_video",
+            "chat": "participants_can_chat",
+            "rename_self": "participants_can_rename_self",
+        }[payload.permission_key]
+        setattr(meeting, permission_attribute, payload.enabled)
+        db.commit()
+        await ws_manager.broadcast(code, {"type": "meeting-settings-updated", **_meeting_settings_payload(meeting)})
+        return {"status": "ok", permission_attribute: payload.enabled}
+
+    if action == "set_chat_permission":
+        if caller.left_at is not None or caller.is_removed or caller.is_waiting:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active host access required")
+        permission = payload.chat_permission
+        if permission is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Chat permission is required")
+        previous = meeting.chat_permission
+        meeting.chat_permission = permission
+        system_message = None
+        if previous != permission:
+            system_message = ChatMessage(
+                meeting_id=meeting.id,
+                sender_participant_id=None,
+                sender_name="Zoom",
+                recipient_participant_id=None,
+                body=f"The host changed chat permissions to {permission.replace('_', ' ')}.",
+            )
+            db.add(system_message)
+        db.commit()
+        if system_message:
+            db.refresh(system_message)
+            await ws_manager.broadcast(code, {
+                "type": "chat-message",
+                "message": serialize_message(system_message),
+            })
+        await ws_manager.broadcast(code, {
+            "type": "chat-settings-updated",
+            "chat_permission": permission,
+            "updated_by_name": caller.display_name,
+        })
+        return {"status": "ok", "chat_permission": permission}
+
     if action == "toggle_mute" and not is_other_target:
+        if caller.role != "host" and caller.is_muted and not meeting.participants_can_unmute:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The host has disabled unmuting for participants")
         caller.is_muted = not caller.is_muted
         db.commit()
         db.refresh(caller)
@@ -500,6 +628,8 @@ async def update_controls(
         return {"status": "ok", "participant": _participant_payload(caller)}
 
     if action == "toggle_video" and not is_other_target:
+        if caller.role != "host" and not caller.is_video_on and not meeting.participants_can_start_video:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The host has disabled video for participants")
         caller.is_video_on = not caller.is_video_on
         db.commit()
         db.refresh(caller)
@@ -562,7 +692,28 @@ async def update_controls(
         )
         return {"status": "ok"}
 
-    if action in {"rename", "make_host", "put_in_waiting_room", "allow_multi_pin"}:
+    if action == "rename":
+        target = caller if is_self_rename else db.query(Participant).filter(
+            Participant.id == target_id,
+            Participant.meeting_id == meeting.id,
+            Participant.left_at.is_(None),
+            Participant.is_removed.is_(False),
+            Participant.is_waiting.is_(False),
+        ).first()
+        if target is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target not found")
+        if is_self_rename and caller.role != "host" and not meeting.participants_can_rename_self:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The host has disabled renaming for participants")
+        new_name = (payload.display_name or "").strip()
+        if not new_name:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name required")
+        target.display_name = new_name
+        db.commit()
+        db.refresh(target)
+        await ws_manager.broadcast(code, {"type": "participant-updated", "participant": _participant_payload(target)})
+        return {"status": "renamed", "participant": _participant_payload(target)}
+
+    if action in {"make_host", "put_in_waiting_room", "allow_multi_pin"}:
         if not target_id:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target required")
         target = db.query(Participant).filter(
@@ -574,18 +725,6 @@ async def update_controls(
         ).first()
         if target is None or target.id == caller.id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target not found")
-
-        if action == "rename":
-            new_name = (payload.display_name or "").strip()
-            if not new_name:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name required")
-            target.display_name = new_name
-            db.commit()
-            db.refresh(target)
-            await ws_manager.broadcast(
-                code, {"type": "participant-updated", "participant": _participant_payload(target)}
-            )
-            return {"status": "renamed", "participant": _participant_payload(target)}
 
         if action == "allow_multi_pin":
             target.allow_multi_pin = not target.allow_multi_pin
@@ -715,12 +854,14 @@ async def report_participant(
     code: str,
     payload: ParticipantReportRequest,
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> dict:
     """Persist a participant report submitted by an active meeting attendee."""
     meeting = _get_meeting_or_404(db, code)
     if not x_participant_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    require_participant_token(x_participant_token, x_participant_id, meeting.id)
     reporter = db.query(Participant).filter(
         Participant.id == x_participant_id,
         Participant.meeting_id == meeting.id,
@@ -751,6 +892,7 @@ async def leave_meeting(
     code: str,
     payload: LeaveMeetingRequest | None = Body(default=None),
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Leave a meeting, notify peers, and start auto-end grace timer if empty."""
@@ -758,6 +900,7 @@ async def leave_meeting(
     participant_id = x_participant_id or (payload.participant_id if payload else None)
     if not participant_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    require_participant_token(x_participant_token, participant_id, meeting.id)
 
     participant = (
         db.query(Participant)

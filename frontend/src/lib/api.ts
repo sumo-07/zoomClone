@@ -4,6 +4,8 @@ import type {
   JoinMeetingRequest,
   JoinMeetingResponse,
   Meeting,
+  ChatHistoryResponse,
+  ChatConversation,
   MeetingStatus,
   Participant,
   WaitingRoomStatus,
@@ -40,6 +42,12 @@ interface RawMeeting {
   restart_expires_at?: string | null;
   can_restart?: boolean;
   waiting_room?: boolean;
+  chat_permission?: "no_one" | "host_only" | "everyone_publicly" | "everyone_publicly_and_privately";
+  is_locked?: boolean;
+  participants_can_unmute?: boolean;
+  participants_can_start_video?: boolean;
+  participants_can_chat?: boolean;
+  participants_can_rename_self?: boolean;
   host_video?: boolean;
   participant_video?: boolean;
   audio_type?: string;
@@ -96,6 +104,12 @@ function normalizeMeeting(raw: RawMeeting): Meeting {
     restart_expires_at: raw.restart_expires_at ?? null,
     can_restart: raw.can_restart,
     waiting_room: raw.waiting_room,
+    chat_permission: raw.chat_permission,
+    is_locked: raw.is_locked,
+    participants_can_unmute: raw.participants_can_unmute,
+    participants_can_start_video: raw.participants_can_start_video,
+    participants_can_chat: raw.participants_can_chat,
+    participants_can_rename_self: raw.participants_can_rename_self,
     host_video: raw.host_video,
     participant_video: raw.participant_video,
     audio_type: raw.audio_type,
@@ -231,6 +245,26 @@ export function signOut(): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
 }
 
+export function getMeetingChatHistory(
+  code: string,
+  participantId?: string,
+  limit = 50,
+  offset = 0,
+  participantToken?: string,
+): Promise<ChatHistoryResponse> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  return request<ChatHistoryResponse>(`/api/meetings/${encodeURIComponent(code)}/chat?${query}`, {
+    headers: participantId ? {
+      "X-Participant-Id": participantId,
+      ...(participantToken ? { "X-Participant-Token": participantToken } : {}),
+    } : undefined,
+  });
+}
+
+export function listChatConversations(): Promise<ChatConversation[]> {
+  return request<ChatConversation[]>("/api/meetings/chat/conversations");
+}
+
 export async function listMeetings(): Promise<Meeting[]> {
   const data = await request<
     | RawMeeting[]
@@ -302,6 +336,7 @@ export async function joinMeeting(
     meeting: RawMeeting;
     participant?: RawParticipant;
     participant_id?: string;
+    participant_token?: string;
     role?: string;
     participants?: RawParticipant[];
     livekit_url?: string | null;
@@ -314,6 +349,7 @@ export async function joinMeeting(
       ...(payload.host_token ? { host_token: payload.host_token } : {}),
       ...(payload.passcode ? { passcode: payload.passcode } : {}),
       ...(payload.participant_id ? { participant_id: payload.participant_id } : {}),
+      ...(payload.participant_token ? { participant_token: payload.participant_token } : {}),
       ...(payload.occurrence_at ? { occurrence_at: payload.occurrence_at } : {}),
       is_muted: payload.is_muted ?? false,
       is_video_on: !(payload.is_camera_off ?? false),
@@ -336,6 +372,7 @@ export async function joinMeeting(
   return {
     meeting,
     participant,
+    participant_token: data.participant_token ?? "",
     participants,
     livekit_url: data.livekit_url ?? null,
     livekit_token: data.livekit_token ?? null,
@@ -344,31 +381,34 @@ export async function joinMeeting(
 
 export async function getWaitingRoom(
   code: string,
-  participantId: string
+  participantId: string,
+  participantToken: string,
 ): Promise<Participant[]> {
   const data = await request<RawParticipant[]>(
     `/api/meetings/${encodeURIComponent(code)}/waiting-room`,
-    { headers: { "X-Participant-Id": participantId } }
+    { headers: { "X-Participant-Id": participantId, "X-Participant-Token": participantToken } }
   );
   return data.map(normalizeParticipant);
 }
 
 export async function getWaitingRoomStatus(
   code: string,
-  participantId: string
+  participantId: string,
+  participantToken: string,
 ): Promise<WaitingRoomStatus> {
   const data = await request<{ status: WaitingRoomStatus }>(
     `/api/meetings/${encodeURIComponent(code)}/waiting-room/status`,
-    { headers: { "X-Participant-Id": participantId } }
+    { headers: { "X-Participant-Id": participantId, "X-Participant-Token": participantToken } }
   );
   return data.status;
 }
 
-export function leaveMeeting(code: string, participantId: string): Promise<void> {
+export function leaveMeeting(code: string, participantId: string, participantToken: string): Promise<void> {
   return request<void>(`/api/meetings/${encodeURIComponent(code)}/leave`, {
     method: "POST",
     headers: {
       "X-Participant-Id": participantId,
+      "X-Participant-Token": participantToken,
     },
     body: JSON.stringify({ participant_id: participantId }),
   });
@@ -377,12 +417,14 @@ export function leaveMeeting(code: string, participantId: string): Promise<void>
 export function updateControls(
   code: string,
   participantId: string,
-  payload: ControlPayload
+  payload: ControlPayload,
+  participantToken: string,
 ): Promise<void> {
   return request<void>(`/api/meetings/${encodeURIComponent(code)}/controls`, {
     method: "PATCH",
     headers: {
       "X-Participant-Id": participantId,
+      "X-Participant-Token": participantToken,
     },
     body: JSON.stringify(payload),
   });
@@ -391,6 +433,7 @@ export function updateControls(
 export async function reportParticipant(
   code: string,
   participantId: string,
+  participantToken: string,
   payload: {
     target_participant_id: string;
     reason: "disruptive" | "inappropriate" | "spam" | "other";
@@ -399,11 +442,11 @@ export async function reportParticipant(
 ): Promise<void> {
   await request(`/api/meetings/${encodeURIComponent(code)}/reports`, {
     method: "POST",
-    headers: { "X-Participant-Id": participantId },
+    headers: { "X-Participant-Id": participantId, "X-Participant-Token": participantToken },
     body: JSON.stringify(payload),
   });
 }
 
-export function endMeeting(code: string, participantId: string): Promise<void> {
-  return updateControls(code, participantId, { action: "end" });
+export function endMeeting(code: string, participantId: string, participantToken: string): Promise<void> {
+  return updateControls(code, participantId, { action: "end" }, participantToken);
 }

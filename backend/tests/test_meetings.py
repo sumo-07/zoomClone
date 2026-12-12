@@ -13,6 +13,29 @@ from app.services import meeting_service
 from app.services.ws_manager import ws_manager
 
 
+class ParticipantAwareTestClient(TestClient):
+    """Attach issued participant tokens to test requests that model the app client."""
+
+    def __init__(self, *args, **kwargs):
+        self.participant_tokens: dict[str, str] = {}
+        super().__init__(*args, **kwargs)
+
+    def request(self, method, url, *args, **kwargs):
+        headers = dict(kwargs.get("headers") or {})
+        participant_id = headers.get("X-Participant-Id")
+        if participant_id and "X-Participant-Token" not in headers:
+            token = self.participant_tokens.get(participant_id)
+            if token:
+                headers["X-Participant-Token"] = token
+        kwargs["headers"] = headers
+        response = super().request(method, url, *args, **kwargs)
+        if method.upper() == "POST" and url.rstrip("/").endswith("/join") and response.is_success:
+            result = response.json()
+            if result.get("participant_id") and result.get("participant_token"):
+                self.participant_tokens[result["participant_id"]] = result["participant_token"]
+        return response
+
+
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     """Provide a TestClient backed by an isolated temporary SQLite database."""
@@ -35,7 +58,7 @@ def client(tmp_path, monkeypatch):
             db.close()
 
     app.dependency_overrides[database.get_db] = override_get_db
-    with TestClient(app) as test_client:
+    with ParticipantAwareTestClient(app) as test_client:
         yield test_client
 
     for task in list(meeting_service._auto_end_timers.values()):
@@ -192,12 +215,12 @@ def test_waiting_room_admit_and_deny_flow(client: TestClient):
     assert admitted.json()["status"] == "admitted"
     assert client.get(
         f"/api/meetings/{code}/waiting-room/status",
-        headers={"X-Participant-Id": guest_id},
+        headers={"X-Participant-Id": guest_id, "X-Participant-Token": guest["participant_token"]},
     ).json()["status"] == "admitted"
 
     resumed = client.post(
         f"/api/meetings/{code}/join",
-        json={"display_name": "Guest", "participant_id": guest_id},
+        json={"display_name": "Guest", "participant_id": guest_id, "participant_token": guest["participant_token"]},
     )
     assert resumed.status_code == 200
     assert resumed.json()["participant_id"] == guest_id
@@ -215,7 +238,10 @@ def test_waiting_room_admit_and_deny_flow(client: TestClient):
     assert denied.status_code == 200
     assert client.get(
         f"/api/meetings/{code}/waiting-room/status",
-        headers={"X-Participant-Id": second_guest["participant_id"]},
+        headers={
+            "X-Participant-Id": second_guest["participant_id"],
+            "X-Participant-Token": second_guest["participant_token"],
+        },
     ).json()["status"] == "denied"
 
 
@@ -612,17 +638,25 @@ def test_websocket_signaling_and_disconnect(client: TestClient):
     code = client.post("/api/meetings", json={"title": "WS Room", "is_instant": True}).json()[
         "meeting_code"
     ]
-    p1 = client.post(
+    p1_response = client.post(
         f"/api/meetings/{code}/join", json={"display_name": "Peer 1", "is_host": True}
-    ).json()["participant_id"]
-    p2 = client.post(
+    ).json()
+    p2_response = client.post(
         f"/api/meetings/{code}/join", json={"display_name": "Peer 2"}
-    ).json()["participant_id"]
+    ).json()
+    p1 = p1_response["participant_id"]
+    p2 = p2_response["participant_id"]
 
-    with client.websocket_connect(f"/ws/meetings/{code}?participant_id={p1}") as ws1:
+    with client.websocket_connect(
+        f"/ws/meetings/{code}?participant_id={p1}",
+        subprotocols=["zoom-participant", p1_response["participant_token"]],
+    ) as ws1:
         assert ws1.receive_json() == {"type": "peers", "peers": []}
 
-        with client.websocket_connect(f"/ws/meetings/{code}?participant_id={p2}") as ws2:
+        with client.websocket_connect(
+            f"/ws/meetings/{code}?participant_id={p2}",
+            subprotocols=["zoom-participant", p2_response["participant_token"]],
+        ) as ws2:
             assert ws2.receive_json() == {"type": "peers", "peers": [p1]}
             joined_msg = ws1.receive_json()
             assert joined_msg["type"] == "peer-joined"

@@ -38,6 +38,11 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
             "invitees": "TEXT",
             "passcode": "VARCHAR(32)",
             "waiting_room": "BOOLEAN NOT NULL DEFAULT 0",
+            "is_locked": "BOOLEAN NOT NULL DEFAULT 0",
+            "participants_can_unmute": "BOOLEAN NOT NULL DEFAULT 1",
+            "participants_can_start_video": "BOOLEAN NOT NULL DEFAULT 1",
+            "participants_can_chat": "BOOLEAN NOT NULL DEFAULT 1",
+            "participants_can_rename_self": "BOOLEAN NOT NULL DEFAULT 1",
             "host_video": "BOOLEAN NOT NULL DEFAULT 1",
             "participant_video": "BOOLEAN NOT NULL DEFAULT 1",
             "audio_type": "VARCHAR(24) NOT NULL DEFAULT 'computer'",
@@ -45,6 +50,7 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
             "mute_on_entry": "BOOLEAN NOT NULL DEFAULT 0",
             "record_locally": "BOOLEAN NOT NULL DEFAULT 0",
             "last_started_at": "DATETIME",
+            "chat_permission": "VARCHAR(40) NOT NULL DEFAULT 'everyone_publicly_and_privately'",
         }
         for name, definition in migrations.items():
             if cols and name not in cols:
@@ -62,8 +68,6 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
             conn.exec_driver_sql(
                 "ALTER TABLE participants ADD COLUMN allow_multi_pin BOOLEAN NOT NULL DEFAULT 0"
             )
-
-
 def get_db() -> Generator[Session, None, None]:
     """Yield a database session per request and close it cleanly."""
     db = SessionLocal()

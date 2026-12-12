@@ -18,11 +18,17 @@ export interface UseMediaStreamReturn {
   permissionError: string | null;
   hasAudioTrack: boolean;
   hasVideoTrack: boolean;
+  audioInputDevices: MediaDeviceInfo[];
+  videoInputDevices: MediaDeviceInfo[];
+  selectedAudioDeviceId: string;
+  selectedVideoDeviceId: string;
   toggleMic: () => boolean;
   toggleCamera: () => boolean;
   setCameraOff: (off: boolean) => void;
   enableMicrophone: () => Promise<boolean>;
   enableCamera: () => Promise<boolean>;
+  selectAudioInput: (deviceId: string) => Promise<boolean>;
+  selectVideoInput: (deviceId: string) => Promise<boolean>;
   setMutedState: (muted: boolean) => void;
   startScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => Promise<boolean>;
   stopScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => void;
@@ -45,12 +51,27 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [hasAudioTrack, setHasAudioTrack] = useState(false);
   const [hasVideoTrack, setHasVideoTrack] = useState(false);
+  const [audioInputDevices, setAudioInputDevices] = useState<MediaDeviceInfo[]>([]);
+  const [videoInputDevices, setVideoInputDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedAudioDeviceId, setSelectedAudioDeviceId] = useState("");
+  const [selectedVideoDeviceId, setSelectedVideoDeviceId] = useState("");
 
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const isMutedRef = useRef(initialMuted);
   const isCameraOffRef = useRef(initialCameraOff);
   const onScreenEndedCbRef = useRef<((track: MediaStreamTrack | null) => void) | undefined>(undefined);
+
+  const refreshInputDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setAudioInputDevices(devices.filter((device) => device.kind === "audioinput"));
+      setVideoInputDevices(devices.filter((device) => device.kind === "videoinput"));
+    } catch {
+      // Device labels and lists are optional when the browser denies enumeration.
+    }
+  }, []);
 
   const stopAllTracks = useCallback(() => {
     cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -105,11 +126,14 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       cameraStreamRef.current = media;
       setHasAudioTrack(audioTracks.length > 0);
       setHasVideoTrack(videoTracks.length > 0);
+      setSelectedAudioDeviceId(audioTracks[0]?.getSettings().deviceId ?? "");
+      setSelectedVideoDeviceId(videoTracks[0]?.getSettings().deviceId ?? "");
       if (videoTracks.length === 0) {
         isCameraOffRef.current = true;
         setIsCameraOff(true);
       }
       setStream(media);
+      void refreshInputDevices();
       return true;
     } catch (err) {
       if (!isCancelled?.()) {
@@ -130,7 +154,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [refreshInputDevices]);
 
   const retryMedia = useCallback(async (): Promise<boolean> => {
     return requestMedia();
@@ -152,6 +176,14 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       screenStreamRef.current = null;
     };
   }, [autoStart, requestMedia]);
+
+  useEffect(() => {
+    const devices = navigator.mediaDevices;
+    if (!devices?.addEventListener) return;
+    const refresh = () => void refreshInputDevices();
+    devices.addEventListener("devicechange", refresh);
+    return () => devices.removeEventListener("devicechange", refresh);
+  }, [refreshInputDevices]);
 
   const setMutedState = useCallback((muted: boolean) => {
     isMutedRef.current = muted;
@@ -198,6 +230,64 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     if (isCameraOffRef.current) toggleCamera();
     return true;
   }, [requestMedia, toggleCamera]);
+
+  const selectInputDevice = useCallback(async (kind: "audio" | "video", deviceId: string): Promise<boolean> => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return false;
+    let replacementStream: MediaStream | null = null;
+    try {
+      const audio = kind === "audio"
+        ? deviceId ? { deviceId: { exact: deviceId } } : true
+        : false;
+      const video = kind === "video"
+        ? deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } : true
+        : false;
+      replacementStream = await navigator.mediaDevices.getUserMedia({ audio, video });
+      const replacement = kind === "audio"
+        ? replacementStream.getAudioTracks()[0]
+        : replacementStream.getVideoTracks()[0];
+      if (!replacement) {
+        replacementStream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
+
+      replacement.enabled = kind === "audio" ? !isMutedRef.current : !isCameraOffRef.current;
+      const currentCamera = cameraStreamRef.current;
+      const oldTracks = currentCamera?.getTracks().filter((track) => track.kind === kind) ?? [];
+      const updatedCamera = new MediaStream();
+      currentCamera?.getTracks().filter((track) => track.kind !== kind).forEach((track) => updatedCamera.addTrack(track));
+      updatedCamera.addTrack(replacement);
+      cameraStreamRef.current = updatedCamera;
+      oldTracks.forEach((track) => track.stop());
+      replacementStream.getTracks().filter((track) => track !== replacement).forEach((track) => track.stop());
+
+      if (screenStreamRef.current) {
+        const combined = new MediaStream();
+        updatedCamera.getAudioTracks().forEach((track) => combined.addTrack(track));
+        screenStreamRef.current.getVideoTracks().forEach((track) => combined.addTrack(track));
+        setStream(combined);
+      } else {
+        setStream(updatedCamera);
+      }
+
+      if (kind === "audio") {
+        setHasAudioTrack(true);
+        setSelectedAudioDeviceId(replacement.getSettings().deviceId ?? deviceId);
+      } else {
+        setHasVideoTrack(true);
+        setSelectedVideoDeviceId(replacement.getSettings().deviceId ?? deviceId);
+      }
+      setPermissionError(null);
+      void refreshInputDevices();
+      return true;
+    } catch {
+      replacementStream?.getTracks().forEach((track) => track.stop());
+      setPermissionError(kind === "audio" ? "Could not switch to that microphone." : "Could not switch to that camera.");
+      return false;
+    }
+  }, [refreshInputDevices]);
+
+  const selectAudioInput = useCallback((deviceId: string) => selectInputDevice("audio", deviceId), [selectInputDevice]);
+  const selectVideoInput = useCallback((deviceId: string) => selectInputDevice("video", deviceId), [selectInputDevice]);
 
   const stopScreenShare = useCallback(
     (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => {
@@ -277,11 +367,17 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     permissionError,
     hasAudioTrack,
     hasVideoTrack,
+    audioInputDevices,
+    videoInputDevices,
+    selectedAudioDeviceId,
+    selectedVideoDeviceId,
     toggleMic,
     toggleCamera,
     setCameraOff,
     enableMicrophone,
     enableCamera,
+    selectAudioInput,
+    selectVideoInput,
     setMutedState,
     startScreenShare,
     stopScreenShare,

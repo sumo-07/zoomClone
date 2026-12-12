@@ -24,6 +24,9 @@ interface ParticipantsSidebarProps {
   localParticipantId: string;
   pinnedParticipantIds: string[];
   isLocalHost: boolean;
+  canUnmuteSelf: boolean;
+  canStartVideo: boolean;
+  canRenameSelf: boolean;
   onClose: () => void;
   onToggleParticipantMic: (participantId: string) => void;
   onToggleParticipantCamera: (participantId: string) => void;
@@ -34,7 +37,7 @@ interface ParticipantsSidebarProps {
   onRenameParticipant: (participantId: string, name: string) => void;
   onToggleMultiPin: (participantId: string) => void;
   onTogglePin: (participantId: string) => void;
-  onReportParticipant: (participantId: string, reason: "disruptive" | "inappropriate" | "spam" | "other", details?: string) => Promise<void>;
+  onOpenPrivateChat: (participantId: string) => void;
   onMuteAll: () => void;
   onAdmitParticipant: (participantId: string) => void;
   onDenyParticipant: (participantId: string) => void;
@@ -56,6 +59,9 @@ export function ParticipantsSidebar({
   localParticipantId,
   pinnedParticipantIds,
   isLocalHost,
+  canUnmuteSelf,
+  canStartVideo,
+  canRenameSelf,
   onClose,
   onToggleParticipantMic,
   onToggleParticipantCamera,
@@ -66,7 +72,7 @@ export function ParticipantsSidebar({
   onRenameParticipant,
   onToggleMultiPin,
   onTogglePin,
-  onReportParticipant,
+  onOpenPrivateChat,
   onMuteAll,
   onAdmitParticipant,
   onDenyParticipant,
@@ -83,10 +89,6 @@ export function ParticipantsSidebar({
   const offset = useRef({ x: 0, y: 0 });
   const animation = useRef<Animation | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
-  const [reportTarget, setReportTarget] = useState<Participant | null>(null);
-  const [reportReason, setReportReason] = useState<"disruptive" | "inappropriate" | "spam" | "other">("disruptive");
-  const [reportDetails, setReportDetails] = useState("");
-  const [reportError, setReportError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isPoppedOut) return;
@@ -245,7 +247,7 @@ export function ParticipantsSidebar({
           const isSelf = p.id === localParticipantId;
           const showHostActions = isLocalHost && !isSelf;
           const showMenu = !isSelf;
-          const showSelfActions = isLocalHost && isSelf;
+          const showSelfActions = isSelf;
           const menuOpen = openMenuId === p.id;
 
           const suffix = getParticipantSuffix(isSelf, p.is_host);
@@ -291,11 +293,16 @@ export function ParticipantsSidebar({
                         <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
                           setOpenMenuId(null);
                           onToggleSelfMic();
-                        }}>{p.is_muted ? "Unmute" : "Mute"}</button>
+                        }} disabled={p.is_muted && !isLocalHost && !canUnmuteSelf}>{p.is_muted ? "Unmute" : "Mute"}</button>
                         <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
                           setOpenMenuId(null);
                           onToggleSelfCamera();
-                        }}>{p.is_camera_off ? "Start Video" : "Stop Video"}</button>
+                        }} disabled={p.is_camera_off && !isLocalHost && !canStartVideo}>{p.is_camera_off ? "Start Video" : "Stop Video"}</button>
+                        {(isLocalHost || canRenameSelf) && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                          setOpenMenuId(null);
+                          const nextName = window.prompt("Enter your display name", p.name)?.trim();
+                          if (nextName) onRenameParticipant(p.id, nextName);
+                        }}>Rename self</button>}
                       </div>
                     )}
                   </div>
@@ -314,6 +321,10 @@ export function ParticipantsSidebar({
 
                     {menuOpen && (
                       <div className={styles.menu} role="menu">
+                        <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                          setOpenMenuId(null);
+                          onOpenPrivateChat(p.id);
+                        }}>Chat</button>
                         {isLocalHost && p.is_camera_off && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
                           setOpenMenuId(null);
                           onAskStartVideo(p.id);
@@ -355,11 +366,6 @@ export function ParticipantsSidebar({
                         >
                           Remove
                         </button>}
-                        <button type="button" role="menuitem" className={`${styles.menuItem} ${styles.menuItemDanger}`} onClick={() => {
-                          setOpenMenuId(null);
-                          setReportTarget(p);
-                          setReportError(null);
-                        }}>Report</button>
                       </div>
                     )}
                   </div>
@@ -370,30 +376,6 @@ export function ParticipantsSidebar({
           })}
         </section>
       </div>
-
-      {reportTarget && (
-        <div className={styles.reportBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setReportTarget(null); }}>
-          <form className={styles.reportDialog} onSubmit={async (event) => {
-            event.preventDefault();
-            setReportError(null);
-            try {
-              await onReportParticipant(reportTarget.id, reportReason, reportDetails.trim() || undefined);
-              setReportTarget(null);
-              setReportDetails("");
-            } catch (error) {
-              setReportError(error instanceof Error ? error.message : "Could not submit report.");
-            }
-          }}>
-            <h3>Report {reportTarget.name}</h3>
-            <label>Reason<select value={reportReason} onChange={(event) => setReportReason(event.target.value as typeof reportReason)}>
-              <option value="disruptive">Disruptive behavior</option><option value="inappropriate">Inappropriate content</option><option value="spam">Spam</option><option value="other">Other</option>
-            </select></label>
-            <label>Details<textarea value={reportDetails} maxLength={1000} onChange={(event) => setReportDetails(event.target.value)} /></label>
-            {reportError && <p className={styles.reportError}>{reportError}</p>}
-            <div className={styles.reportActions}><button type="button" onClick={() => setReportTarget(null)}>Cancel</button><button type="submit">Submit report</button></div>
-          </form>
-        </div>
-      )}
 
       <div className={styles.footer}>
         <button type="button" className={styles.footerPillBtn} onClick={handleInvite}>

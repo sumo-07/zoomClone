@@ -10,8 +10,11 @@ class ConnectionManager:
     def __init__(self) -> None:
         self.rooms: dict[str, dict[str, WebSocket]] = {}
 
-    async def connect(self, meeting_code: str, participant_id: str, websocket: WebSocket) -> None:
-        await websocket.accept()
+    async def connect(
+        self, meeting_code: str, participant_id: str, websocket: WebSocket,
+        subprotocol: str | None = None,
+    ) -> None:
+        await websocket.accept(subprotocol=subprotocol)
         room = self.rooms.setdefault(meeting_code, {})
         room[participant_id] = websocket
 

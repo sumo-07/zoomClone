@@ -3,6 +3,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   CheckIcon,
+  ChatIcon,
+  CloseIcon,
   ChevronUpIcon,
   CopyIcon,
   ExitFullscreenIcon,
@@ -19,6 +21,7 @@ import {
   VideoOnIcon,
 } from "@/components/Icons";
 import { copyInviteLink } from "@/lib/meeting";
+import type { ParticipantPermission } from "@/types/meeting";
 import type { VideoViewMode } from "./MeetingTopBar";
 import styles from "./ControlBar.module.css";
 
@@ -27,6 +30,7 @@ type PopoverKind =
   | "video"
   | "participants"
   | "share"
+  | "reaction"
   | "host"
   | "more"
   | "leave"
@@ -38,6 +42,15 @@ interface ControlBarProps {
   isCameraOff: boolean;
   isScreenSharing: boolean;
   isParticipantsOpen: boolean;
+  isChatOpen: boolean;
+  chatUnreadCount: number;
+  audioInputDevices: MediaDeviceInfo[];
+  videoInputDevices: MediaDeviceInfo[];
+  selectedAudioDeviceId: string;
+  selectedVideoDeviceId: string;
+  isWaitingRoomEnabled: boolean;
+  isMeetingLocked: boolean;
+  participantPermissions: Record<ParticipantPermission, boolean>;
   participantCount: number;
   isHost: boolean;
   isVisible: boolean;
@@ -49,6 +62,12 @@ interface ControlBarProps {
   onToggleMic: () => void;
   onToggleCamera: () => void;
   onToggleParticipants: () => void;
+  onToggleChat: () => void;
+  onSendReaction: (emoji: string) => void;
+  onSelectAudioInput: (deviceId: string) => void;
+  onSelectVideoInput: (deviceId: string) => void;
+  onChangeMeetingSetting: (action: "set_waiting_room" | "set_meeting_lock" | "set_participant_permission", enabled: boolean, permissionKey?: ParticipantPermission) => void;
+  onTurnAllParticipantPermissionsOff: () => void;
   onToggleScreenShare: () => void;
   onMuteAll: () => void;
   onLeaveMeeting: () => void;
@@ -62,6 +81,15 @@ export function ControlBar({
   isCameraOff,
   isScreenSharing,
   isParticipantsOpen,
+  isChatOpen,
+  chatUnreadCount,
+  audioInputDevices,
+  videoInputDevices,
+  selectedAudioDeviceId,
+  selectedVideoDeviceId,
+  isWaitingRoomEnabled,
+  isMeetingLocked,
+  participantPermissions,
   participantCount,
   isHost,
   isVisible,
@@ -73,6 +101,12 @@ export function ControlBar({
   onToggleMic,
   onToggleCamera,
   onToggleParticipants,
+  onToggleChat,
+  onSendReaction,
+  onSelectAudioInput,
+  onSelectVideoInput,
+  onChangeMeetingSetting,
+  onTurnAllParticipantPermissionsOff,
   onToggleScreenShare,
   onMuteAll,
   onLeaveMeeting,
@@ -183,22 +217,35 @@ export function ControlBar({
           </button>
 
           {openPopover === "audio" && (
-            <div className={styles.popover} role="menu" aria-label="Audio options">
-              <div className={styles.popoverHeader}>Audio</div>
+            <div className={`${styles.popover} ${styles.devicePopover}`} role="menu" aria-label="Microphone selection">
+              <div className={styles.popoverHeader}>Select a Microphone</div>
               <button
                 type="button"
-                role="menuitem"
+                role="menuitemradio"
+                aria-checked={!selectedAudioDeviceId}
                 className={styles.popoverItem}
                 onClick={() => {
-                  onToggleMic();
+                  onSelectAudioInput("");
                   setOpenPopover(null);
                 }}
               >
-                <span>{isMuted ? "Unmute Microphone" : "Mute Microphone"}</span>
+                <span>{!selectedAudioDeviceId ? "✓  " : "　"}Default</span>
               </button>
-              <div className={styles.popoverMeta}>
-                Status: {isMuted ? "Muted" : "Active"}
-              </div>
+              {audioInputDevices.map((device, index) => (
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selectedAudioDeviceId === device.deviceId}
+                  className={styles.popoverItem}
+                  key={device.deviceId || `audio-${index}`}
+                  onClick={() => {
+                    onSelectAudioInput(device.deviceId);
+                    setOpenPopover(null);
+                  }}
+                >
+                  <span>{selectedAudioDeviceId === device.deviceId ? "✓  " : "　"}{device.label || `Microphone ${index + 1}`}</span>
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -232,22 +279,35 @@ export function ControlBar({
           </button>
 
           {openPopover === "video" && (
-            <div className={styles.popover} role="menu" aria-label="Video options">
-              <div className={styles.popoverHeader}>Video</div>
+            <div className={`${styles.popover} ${styles.devicePopover}`} role="menu" aria-label="Camera selection">
+              <div className={styles.popoverHeader}>Select a Camera</div>
               <button
                 type="button"
-                role="menuitem"
+                role="menuitemradio"
+                aria-checked={!selectedVideoDeviceId}
                 className={styles.popoverItem}
                 onClick={() => {
-                  onToggleCamera();
+                  onSelectVideoInput("");
                   setOpenPopover(null);
                 }}
               >
-                <span>{isCameraOff ? "Start Video" : "Stop Video"}</span>
+                <span>{!selectedVideoDeviceId ? "✓  " : "　"}Default</span>
               </button>
-              <div className={styles.popoverMeta}>
-                Camera: {isCameraOff ? "Off" : "On"}
-              </div>
+              {videoInputDevices.map((device, index) => (
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selectedVideoDeviceId === device.deviceId}
+                  className={styles.popoverItem}
+                  key={device.deviceId || `video-${index}`}
+                  onClick={() => {
+                    onSelectVideoInput(device.deviceId);
+                    setOpenPopover(null);
+                  }}
+                >
+                  <span>{selectedVideoDeviceId === device.deviceId ? "✓  " : "　"}{device.label || `Camera ${index + 1}`}</span>
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -319,8 +379,61 @@ export function ControlBar({
           )}
         </div>
 
+        <button
+          type="button"
+          className={`${styles.chatBtn} ${isChatOpen ? styles.chatBtnActive : ""}`}
+          onClick={onToggleChat}
+          disabled={disabled}
+          aria-label={isChatOpen ? "Close meeting chat" : "Open meeting chat"}
+          aria-pressed={isChatOpen}
+        >
+          <span className={styles.chatIconWrap}>
+            <ChatIcon size={20} />
+            {chatUnreadCount > 0 && !isChatOpen && (
+              <span className={styles.chatUnreadBadge} aria-label={`${chatUnreadCount} unread messages`}>
+                {chatUnreadCount > 99 ? "99+" : chatUnreadCount}
+              </span>
+            )}
+          </span>
+          <span className={styles.ctrlLabel}>Chat</span>
+        </button>
+
+        <div className={styles.reactionWrap}>
+          <button
+            type="button"
+            className={`${styles.reactBtn} ${openPopover === "reaction" ? styles.reactBtnActive : ""}`}
+            onClick={() => togglePopover("reaction")}
+            disabled={disabled}
+            aria-label="Open reactions"
+            aria-haspopup="dialog"
+            aria-expanded={openPopover === "reaction"}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8.2-4.8-9.8-10C.4 5.5 6.7 2.3 12 7.2c5.3-4.9 11.6-1.7 9.8 3.8C20.2 16.2 12 21 12 21Z" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+            <span className={styles.ctrlLabel}>React</span>
+          </button>
+          {openPopover === "reaction" && (
+            <div className={styles.reactionPicker} role="dialog" aria-label="Meeting reactions">
+              <div className={styles.reactionRow} aria-label="Reactions">
+                {[
+                  ["👏", "Clap"], ["👍", "Thumbs up"], ["😂", "Laugh"],
+                  ["😮", "Surprised"], ["❤️", "Heart"], ["🎉", "Celebrate"],
+                ].map(([emoji, label]) => (
+                  <button type="button" key={emoji} onClick={() => { onSendReaction(emoji); setOpenPopover(null); }} aria-label={label} title={label}>{emoji}</button>
+                ))}
+              </div>
+              <div className={styles.quickReactionRow} aria-label="Quick reactions">
+                {[
+                  ["✅", "Agree"], ["❌", "Disagree"], ["⏪", "Slow down"], ["⏩", "Speed up"],
+                ].map(([emoji, label]) => (
+                  <button type="button" key={emoji} onClick={() => { onSendReaction(emoji); setOpenPopover(null); }} aria-label={label} title={label}>{emoji}</button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
         <div
-          className={`${styles.splitControl} ${isScreenSharing ? styles.splitControlSharing : ""}`}
+          className={`${styles.splitControl} ${styles.shareControl} ${isScreenSharing ? styles.splitControlSharing : ""}`}
         >
           <button
             type="button"
@@ -383,45 +496,39 @@ export function ControlBar({
             </button>
 
             {openPopover === "host" && (
-              <div className={styles.popover} role="menu" aria-label="Host tools">
-                <div className={styles.popoverHeader}>Host Controls</div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.popoverItem}
-                  onClick={() => {
-                    onMuteAll();
-                    setOpenPopover(null);
-                  }}
-                >
-                  <span>Mute All</span>
+              <div className={styles.hostPopover} role="dialog" aria-label="Host tools">
+                <div className={styles.hostPopoverHeader}>
+                  <strong>Host tools</strong>
+                  <button type="button" onClick={() => setOpenPopover(null)} aria-label="Close host tools"><CloseIcon size={17} /></button>
+                </div>
+                <div className={styles.hostSectionTitle}>Meeting controls</div>
+                <button type="button" className={styles.hostSettingRow} role="switch" aria-checked={isWaitingRoomEnabled} onClick={() => onChangeMeetingSetting("set_waiting_room", !isWaitingRoomEnabled)}>
+                  <span>Waiting room</span><span className={`${styles.switchTrack} ${isWaitingRoomEnabled ? styles.switchOn : ""}`} aria-hidden="true"><span /></span>
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.popoverItem}
-                  onClick={() => {
-                    onToggleParticipants();
-                    setOpenPopover(null);
-                  }}
-                >
-                  <span>
-                    {isParticipantsOpen
-                      ? "Hide Participants"
-                      : "Manage Participants"}
-                  </span>
+                <button type="button" className={styles.hostSettingRow} role="switch" aria-checked={isMeetingLocked} onClick={() => onChangeMeetingSetting("set_meeting_lock", !isMeetingLocked)}>
+                  <span>Lock meeting</span><span className={`${styles.switchTrack} ${isMeetingLocked ? styles.switchOn : ""}`} aria-hidden="true"><span /></span>
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.popoverBtnDanger}
-                  onClick={() => {
-                    setOpenPopover(null);
-                    onEndMeetingForAll();
-                  }}
-                >
-                  End Meeting for All
-                </button>
+                <div className={styles.hostSectionDivider} />
+                <div className={styles.permissionsHeading}>
+                  <span className={styles.hostSectionTitle}>Participant permissions</span>
+                  <button type="button" className={styles.turnAllOff} onClick={onTurnAllParticipantPermissionsOff}>Turn all off</button>
+                </div>
+                {([
+                  ["unmute_self", "Unmute self"],
+                  ["start_video", "Start video"],
+                  ["chat", "Chat"],
+                  ["rename_self", "Rename self"],
+                ] as const).map(([key, label]) => (
+                  <button type="button" className={styles.permissionRow} role="switch" aria-checked={participantPermissions[key]} key={key} onClick={() => onChangeMeetingSetting("set_participant_permission", !participantPermissions[key], key)}>
+                    <span className={styles.permissionIcon} aria-hidden="true">{key === "unmute_self" ? "♩" : key === "start_video" ? "▣" : key === "chat" ? "▱" : "♙"}</span>
+                    <span className={styles.permissionLabel}>{label}</span>
+                    <span className={`${styles.switchTrack} ${participantPermissions[key] ? styles.switchOn : ""}`} aria-hidden="true"><span /></span>
+                  </button>
+                ))}
+                <div className={styles.hostSectionDivider} />
+                <button type="button" className={styles.hostAction} onClick={onMuteAll}>Mute all participants</button>
+                <button type="button" className={styles.hostAction} onClick={onToggleParticipants}>{isParticipantsOpen ? "Hide participants" : "Manage participants"}</button>
+                <button type="button" className={styles.hostEndAction} onClick={onEndMeetingForAll}>End meeting for all</button>
               </div>
             )}
           </div>
@@ -443,6 +550,18 @@ export function ControlBar({
 
           {openPopover === "more" && (
             <div className={`${styles.popover} ${styles.moreMenu}`} role="menu" aria-label="More options">
+              <button
+                type="button"
+                role="menuitem"
+                className={`${styles.popoverItem} ${styles.mobileShareOnly}`}
+                onClick={() => {
+                  onToggleScreenShare();
+                  setOpenPopover(null);
+                }}
+              >
+                <span className={styles.moreMenuItemLeft}><ShareScreenIcon size={14} /><span>{isScreenSharing ? "Stop Share" : "Share Screen"}</span></span>
+              </button>
+
               <button
                 type="button"
                 role="menuitem"
