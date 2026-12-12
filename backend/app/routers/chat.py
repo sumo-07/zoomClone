@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import COOKIE_NAME, get_current_identity
 from app.core.database import get_db
+from app.core.participant_auth import require_participant_token
 from app.models.chat_message import ChatMessage
 from app.models.meeting import Meeting
 from app.models.participant import Participant
@@ -39,6 +40,7 @@ def get_chat_history(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
     identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
@@ -48,9 +50,15 @@ def get_chat_history(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Meeting not found")
     participant = None
     if x_participant_id:
+        require_participant_token(x_participant_token, x_participant_id, meeting.id)
         participant = db.query(Participant).filter(
-            Participant.id == x_participant_id, Participant.meeting_id == meeting.id
+            Participant.id == x_participant_id,
+            Participant.meeting_id == meeting.id,
+            Participant.left_at.is_(None),
+            Participant.is_removed.is_(False),
         ).first()
+        if participant is None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Chat history is unavailable")
     elif zoom_session:
         participant = db.query(Participant).filter(
             Participant.meeting_id == meeting.id,

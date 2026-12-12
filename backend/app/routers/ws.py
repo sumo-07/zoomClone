@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from app.core import database
+from app.core.participant_auth import verify_participant_token
 from app.models.meeting import Meeting
 from app.models.participant import Participant
 from app.schemas.participant import ParticipantOut
@@ -40,6 +41,10 @@ async def meeting_websocket(
     db = database.SessionLocal()
     try:
         meeting = db.query(Meeting).filter(Meeting.meeting_code == code).first()
+        offered_protocols = websocket.scope.get("subprotocols", [])
+        participant_token = next(
+            (value for value in offered_protocols if value != "zoom-participant"), None
+        )
         participant = (
             db.query(Participant)
             .filter(
@@ -53,7 +58,12 @@ async def meeting_websocket(
             if meeting
             else None
         )
-        if not meeting or meeting.status == "ended" or participant is None:
+        if (
+            not meeting
+            or meeting.status == "ended"
+            or participant is None
+            or not verify_participant_token(participant_token, participant_id, meeting.id)
+        ):
             await websocket.close(code=4004)
             return
 
@@ -62,7 +72,7 @@ async def meeting_websocket(
         db.close()
 
     meeting_service.cancel_auto_end_timer(code)
-    await ws_manager.connect(code, participant_id, websocket)
+    await ws_manager.connect(code, participant_id, websocket, subprotocol="zoom-participant")
 
     await websocket.send_json(
         {"type": "peers", "peers": ws_manager.get_peer_ids(code, exclude_id=participant_id)}

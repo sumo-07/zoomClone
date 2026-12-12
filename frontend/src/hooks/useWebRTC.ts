@@ -15,6 +15,7 @@ import type { Meeting, MeetingChatMessage, MeetingReaction, Participant, WSMessa
 export interface UseWebRTCOptions {
   meetingCode: string;
   participantId: string | null;
+  participantToken: string;
   localStream: MediaStream | null;
   livekitUrl?: string | null;
   livekitToken?: string | null;
@@ -73,6 +74,7 @@ function buildWsUrl(meetingCode: string, participantId: string): string {
 export function useWebRTC({
   meetingCode,
   participantId,
+  participantToken,
   localStream,
   livekitUrl,
   livekitToken,
@@ -467,7 +469,7 @@ export function useWebRTC({
     const connect = () => {
       if (disposed || intentionalCloseRef.current) return;
 
-      const ws = new WebSocket(buildWsUrl(meetingCode, participantId));
+      const ws = new WebSocket(buildWsUrl(meetingCode, participantId), ["zoom-participant", participantToken]);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -810,6 +812,7 @@ export function useWebRTC({
     enabled,
     meetingCode,
     participantId,
+    participantToken,
     isLiveKitMode,
     livekitUrl,
     livekitToken,

@@ -35,10 +35,12 @@ export default function MeetingPage() {
     participants: Participant[];
     livekitUrl: string | null;
     livekitToken: string | null;
+    participantToken: string;
     passcode: string;
   } | null>(null);
   const [waitingState, setWaitingState] = useState<{
     participantId: string;
+    participantToken: string;
     displayName: string;
     passcode: string;
     isMuted: boolean;
@@ -129,6 +131,7 @@ export default function MeetingPage() {
         setMeeting(res.meeting);
         setWaitingState({
           participantId: res.participant.id,
+          participantToken: res.participant_token,
           displayName: res.participant.name,
           passcode,
           isMuted,
@@ -142,6 +145,7 @@ export default function MeetingPage() {
           participants: res.participants ?? [res.participant],
           livekitUrl: res.livekit_url ?? null,
           livekitToken: res.livekit_token ?? null,
+          participantToken: res.participant_token,
           passcode,
         });
       }
@@ -161,7 +165,7 @@ export default function MeetingPage() {
 
     const checkStatus = async () => {
       try {
-        const status = await getWaitingRoomStatus(meetingCode, waitingState.participantId);
+        const status = await getWaitingRoomStatus(meetingCode, waitingState.participantId, waitingState.participantToken);
         if (cancelled) return;
         setWaitingStatus(status);
         if (status === "admitted") {
@@ -169,6 +173,7 @@ export default function MeetingPage() {
           const res = await joinMeeting(meetingCode, {
             name: waitingState.displayName,
             participant_id: waitingState.participantId,
+            participant_token: waitingState.participantToken,
             passcode: waitingState.passcode,
             is_muted: waitingState.isMuted,
             is_camera_off: waitingState.isCameraOff,
@@ -180,6 +185,7 @@ export default function MeetingPage() {
               participants: res.participants ?? [res.participant],
               livekitUrl: res.livekit_url ?? null,
               livekitToken: res.livekit_token ?? null,
+              participantToken: res.participant_token,
               passcode: waitingState.passcode,
             });
             setWaitingState(null);
@@ -258,10 +264,12 @@ export default function MeetingPage() {
         initialParticipants={joinedState.participants}
         livekitUrl={joinedState.livekitUrl}
         livekitToken={joinedState.livekitToken}
+        participantToken={joinedState.participantToken}
         media={media}
         onMovedToWaitingRoom={() => {
           setWaitingState({
             participantId: joinedState.participant.id,
+            participantToken: joinedState.participantToken,
             displayName: joinedState.participant.name,
             passcode: joinedState.passcode,
             isMuted: media.isMuted,

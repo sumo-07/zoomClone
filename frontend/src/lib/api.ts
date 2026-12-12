@@ -250,10 +250,14 @@ export function getMeetingChatHistory(
   participantId?: string,
   limit = 50,
   offset = 0,
+  participantToken?: string,
 ): Promise<ChatHistoryResponse> {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return request<ChatHistoryResponse>(`/api/meetings/${encodeURIComponent(code)}/chat?${query}`, {
-    headers: participantId ? { "X-Participant-Id": participantId } : undefined,
+    headers: participantId ? {
+      "X-Participant-Id": participantId,
+      ...(participantToken ? { "X-Participant-Token": participantToken } : {}),
+    } : undefined,
   });
 }
 
@@ -332,6 +336,7 @@ export async function joinMeeting(
     meeting: RawMeeting;
     participant?: RawParticipant;
     participant_id?: string;
+    participant_token?: string;
     role?: string;
     participants?: RawParticipant[];
     livekit_url?: string | null;
@@ -344,6 +349,7 @@ export async function joinMeeting(
       ...(payload.host_token ? { host_token: payload.host_token } : {}),
       ...(payload.passcode ? { passcode: payload.passcode } : {}),
       ...(payload.participant_id ? { participant_id: payload.participant_id } : {}),
+      ...(payload.participant_token ? { participant_token: payload.participant_token } : {}),
       ...(payload.occurrence_at ? { occurrence_at: payload.occurrence_at } : {}),
       is_muted: payload.is_muted ?? false,
       is_video_on: !(payload.is_camera_off ?? false),
@@ -366,6 +372,7 @@ export async function joinMeeting(
   return {
     meeting,
     participant,
+    participant_token: data.participant_token ?? "",
     participants,
     livekit_url: data.livekit_url ?? null,
     livekit_token: data.livekit_token ?? null,
@@ -385,11 +392,12 @@ export async function getWaitingRoom(
 
 export async function getWaitingRoomStatus(
   code: string,
-  participantId: string
+  participantId: string,
+  participantToken: string,
 ): Promise<WaitingRoomStatus> {
   const data = await request<{ status: WaitingRoomStatus }>(
     `/api/meetings/${encodeURIComponent(code)}/waiting-room/status`,
-    { headers: { "X-Participant-Id": participantId } }
+    { headers: { "X-Participant-Id": participantId, "X-Participant-Token": participantToken } }
   );
   return data.status;
 }

@@ -119,12 +119,14 @@ export interface JoinMeetingRequest {
   is_muted?: boolean;
   is_camera_off?: boolean;
   participant_id?: string;
+  participant_token?: string;
   occurrence_at?: string | null;
 }
 
 export interface JoinMeetingResponse {
   meeting: Meeting;
   participant: Participant;
+  participant_token: string;
   participants?: Participant[];
   livekit_url?: string | null;
   livekit_token?: string | null;

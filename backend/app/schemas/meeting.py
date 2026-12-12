@@ -137,6 +137,7 @@ class JoinMeetingRequest(BaseModel):
     is_host: bool = False
     host_token: str | None = None
     participant_id: str | None = None
+    participant_token: str | None = None
     occurrence_at: datetime | None = None
     passcode: str | None = None
     is_muted: bool = False
@@ -147,6 +148,7 @@ class JoinMeetingResponse(BaseModel):
     """Response after joining a meeting room."""
 
     participant_id: str
+    participant_token: str
     role: str
     participant: ParticipantOut
     meeting: MeetingOut

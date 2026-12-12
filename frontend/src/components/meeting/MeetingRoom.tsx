@@ -21,6 +21,7 @@ interface MeetingRoomProps {
   initialParticipants: Participant[];
   livekitUrl?: string | null;
   livekitToken?: string | null;
+  participantToken: string;
   media: UseMediaStreamReturn;
   onMovedToWaitingRoom: () => void;
 }
@@ -31,6 +32,7 @@ export function MeetingRoom({
   initialParticipants,
   livekitUrl,
   livekitToken,
+  participantToken,
   media,
   onMovedToWaitingRoom,
 }: MeetingRoomProps) {
@@ -170,6 +172,7 @@ export function MeetingRoom({
   } = useWebRTC({
     meetingCode: meeting.code,
     participantId: localParticipant.id,
+    participantToken,
     localStream: media.stream,
     livekitUrl,
     livekitToken,
@@ -199,7 +202,7 @@ export function MeetingRoom({
     if (!isChatOpen || !isConnected) return;
     let cancelled = false;
     setChatLoadError(null);
-    void getMeetingChatHistory(meeting.code, localParticipant.id).then((response) => {
+    void getMeetingChatHistory(meeting.code, localParticipant.id, 50, 0, participantToken).then((response) => {
       if (!cancelled) {
         mergeChatMessages(response.messages);
         setChatHistoryOffset(response.offset + response.messages.length);
@@ -209,7 +212,7 @@ export function MeetingRoom({
       if (!cancelled) setChatLoadError(error instanceof Error ? error.message : "Unable to load meeting chat.");
     });
     return () => { cancelled = true; };
-  }, [isChatOpen, isConnected, localParticipant.id, meeting.code, mergeChatMessages]);
+  }, [isChatOpen, isConnected, localParticipant.id, meeting.code, mergeChatMessages, participantToken]);
 
   useEffect(() => {
     if (isChatOpen) setChatUnreadCount(0);
@@ -247,7 +250,7 @@ export function MeetingRoom({
           setChatLoadError("Reconnecting to the meeting. Try sending again shortly.");
         }
       } else if (event.data?.type === "retry-history") {
-        void getMeetingChatHistory(meeting.code, localParticipant.id).then((response) => {
+        void getMeetingChatHistory(meeting.code, localParticipant.id, 50, 0, participantToken).then((response) => {
           mergeChatMessages(response.messages);
           setChatLoadError(null);
         }).catch((error: unknown) => {
@@ -793,7 +796,7 @@ export function MeetingRoom({
             }}
             onRetryHistory={() => {
               if (!isConnected) return;
-              void getMeetingChatHistory(meeting.code, localParticipant.id).then((response) => {
+              void getMeetingChatHistory(meeting.code, localParticipant.id, 50, 0, participantToken).then((response) => {
                 mergeChatMessages(response.messages);
                 setChatHistoryOffset(response.offset + response.messages.length);
                 setHasMoreChatHistory(response.has_more);
@@ -806,7 +809,7 @@ export function MeetingRoom({
             onLoadOlder={() => {
               if (isLoadingOlderChat || !hasMoreChatHistory) return;
               setIsLoadingOlderChat(true);
-              void getMeetingChatHistory(meeting.code, localParticipant.id, 50, chatHistoryOffset)
+              void getMeetingChatHistory(meeting.code, localParticipant.id, 50, chatHistoryOffset, participantToken)
                 .then((response) => {
                   mergeChatMessages(response.messages);
                   setChatHistoryOffset(response.offset + response.messages.length);

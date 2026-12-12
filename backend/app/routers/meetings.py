@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.auth import COOKIE_NAME, get_current_identity, get_current_user
+from app.core.participant_auth import create_participant_token, verify_participant_token
 from app.models.chat_message import ChatMessage
 from app.models.meeting import Meeting
 from app.models.participant import Participant
@@ -289,9 +290,12 @@ def get_waiting_room(
 def get_waiting_room_status(
     code: str,
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     meeting = _get_meeting_or_404(db, code)
+    if not x_participant_id or not verify_participant_token(x_participant_token, x_participant_id, meeting.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="A valid meeting participant session is required.")
     participant = db.query(Participant).filter(
         Participant.id == x_participant_id,
         Participant.meeting_id == meeting.id,
@@ -376,6 +380,10 @@ def join_meeting(
             raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting request is no longer active")
         if existing_participant.role == "host" and not has_valid_host_token:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+        if existing_participant.role != "host" and not verify_participant_token(
+            payload.participant_token, existing_participant.id, meeting.id
+        ):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="A valid meeting participant session is required.")
         is_host = existing_participant.role == "host"
     if meeting.is_locked and not is_host and existing_participant is None:
         raise HTTPException(
@@ -454,11 +462,13 @@ def join_meeting(
             db.commit()
     db.refresh(meeting)
     db.refresh(participant)
+    participant_token = create_participant_token(participant.id, meeting.id)
 
     participants = meeting_service.get_active_participants(db, meeting.id)
     if participant.is_waiting:
         return JoinMeetingResponse(
             participant_id=participant.id,
+            participant_token=participant_token,
             role=role,
             participant=participant,
             meeting=meeting,
@@ -474,6 +484,7 @@ def join_meeting(
     livekit_url = settings.LIVEKIT_URL if livekit_token else None
     return JoinMeetingResponse(
         participant_id=participant.id,
+        participant_token=participant_token,
         role=role,
         participant=participant,
         meeting=meeting,

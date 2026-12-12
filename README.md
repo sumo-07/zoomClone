@@ -123,7 +123,7 @@ npm run dev
 
 - **Frontend (Vercel Free):** Root directory `frontend`, set `NEXT_PUBLIC_API_URL` to your Render backend URL.
 - **Backend (Render Free Web Service):** Root directory `backend`, uses `render.yaml` / `Procfile` (`uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`). Set a private `AUTH_SECRET` (at least 32 characters) and `CORS_ORIGINS` to the explicit Vercel origin(s). Production startup fails if the secret is missing/short or the development fallback is used.
-- The browser calls `/api` on the Vercel origin; Next.js rewrites proxy API requests to Render. The JWT cookie is HTTP-only, secure in production, and SameSite=Lax. WebRTC meeting WebSockets still connect to the backend directly and retain their participant-ID checks.
+- The browser calls `/api` on the Vercel origin; Next.js rewrites proxy API requests to Render. The account JWT cookie is HTTP-only, secure in production, and SameSite=Lax. Each meeting join also receives a seven-day signed participant credential held in page memory; the browser sends it as a WebSocket subprotocol and as `X-Participant-Token` for participant-scoped chat history and waiting-room status. The backend checks that it is bound to both the participant and meeting, alongside the existing participant-ID and host checks.
 
 ## Assumptions & Notes
 

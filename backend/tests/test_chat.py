@@ -10,6 +10,20 @@ from app.models.chat_message import ChatMessage
 from app.services.chat_service import serialize_message
 from tests.test_meetings import client
 
+_participant_tokens: dict[str, str] = {}
+
+
+def websocket_connect(client, url):
+    participant_id = url.split("participant_id=", 1)[1].split("&", 1)[0]
+    return client.websocket_connect(url, subprotocols=["zoom-participant", _participant_tokens[participant_id]])
+
+
+def participant_headers(participant_id):
+    return {
+        "X-Participant-Id": participant_id,
+        "X-Participant-Token": _participant_tokens[participant_id],
+    }
+
 
 def create_room(client, waiting_room=False):
     created = client.post("/api/meetings", json={"title": "Chat Room", "is_instant": True, "waiting_room": waiting_room})
@@ -21,12 +35,14 @@ def create_room(client, waiting_room=False):
         "host_token": meeting["host_token"],
     })
     assert host.status_code == 200
+    _participant_tokens[host.json()["participant_id"]] = host.json()["participant_token"]
     return meeting, host.json()["participant_id"]
 
 
 def join_guest(client, code, name):
     response = client.post(f"/api/meetings/{code}/join", json={"display_name": name})
     assert response.status_code == 200
+    _participant_tokens[response.json()["participant_id"]] = response.json()["participant_token"]
     return response.json()["participant_id"]
 
 
@@ -54,9 +70,9 @@ def test_group_and_private_chat_are_bound_to_socket_sender_and_private(client):
     third_id = join_guest(client, meeting["meeting_code"], "Third")
     url = f"/ws/meetings/{meeting['meeting_code']}?participant_id="
 
-    with client.websocket_connect(url + host_id) as host_ws:
-        with client.websocket_connect(url + guest_id) as guest_ws:
-            with client.websocket_connect(url + third_id) as third_ws:
+    with websocket_connect(client, url + host_id) as host_ws:
+        with websocket_connect(client, url + guest_id) as guest_ws:
+            with websocket_connect(client, url + third_id) as third_ws:
                 for _ in range(3):
                     host_ws.receive_json()
                 for _ in range(2):
@@ -93,15 +109,42 @@ def test_group_and_private_chat_are_bound_to_socket_sender_and_private(client):
 
                 guest_history = client.get(
                     f"/api/meetings/{meeting['meeting_code']}/chat",
-                    headers={"X-Participant-Id": guest_id},
+                    headers=participant_headers(guest_id),
                 ).json()["messages"]
                 assert datetime.fromisoformat(guest_history[0]["created_at"]) == live_created_at
                 third_history = client.get(
                     f"/api/meetings/{meeting['meeting_code']}/chat",
-                    headers={"X-Participant-Id": third_id},
+                    headers=participant_headers(third_id),
                 ).json()["messages"]
                 assert {message["id"] for message in guest_history} == {message_id, private_for_guest["message"]["id"]}
                 assert {message["id"] for message in third_history} == {message_id}
+
+
+def test_chat_history_rejects_a_forged_participant_id(client):
+    meeting, _host_id = create_room(client)
+    first_id = join_guest(client, meeting["meeting_code"], "First")
+    second_id = join_guest(client, meeting["meeting_code"], "Second")
+    response = client.get(
+        f"/api/meetings/{meeting['meeting_code']}/chat",
+        headers={
+            "X-Participant-Id": first_id,
+            "X-Participant-Token": _participant_tokens[second_id],
+        },
+    )
+    assert response.status_code == 403
+    missing_token = client.get(
+        f"/api/meetings/{meeting['meeting_code']}/chat",
+        headers={"X-Participant-Id": first_id},
+    )
+    assert missing_token.status_code == 403
+
+
+def test_websocket_rejects_a_participant_id_without_its_signed_token(client):
+    meeting, participant_id = create_room(client)
+    url = f"/ws/meetings/{meeting['meeting_code']}?participant_id={participant_id}"
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(url):
+            pass
 
 
 @pytest.mark.parametrize(
@@ -127,7 +170,7 @@ def test_chat_permission_enforced_for_raw_websocket_events(client, permission, r
     assert host_set.status_code == 200
     recipient_id = host_id if recipient == "host" else None
 
-    with client.websocket_connect(f"/ws/meetings/{meeting['meeting_code']}?participant_id={guest_id}") as guest_ws:
+    with websocket_connect(client, f"/ws/meetings/{meeting['meeting_code']}?participant_id={guest_id}") as guest_ws:
         guest_ws.receive_json()
         guest_ws.send_json({
             "type": "chat-message",
@@ -160,7 +203,7 @@ def test_chat_settings_are_host_only_and_saved_as_system_messages(client):
     assert changed.status_code == 200
     history = client.get(
         f"/api/meetings/{meeting['meeting_code']}/chat",
-        headers={"X-Participant-Id": guest_id},
+        headers=participant_headers(guest_id),
     ).json()["messages"]
     assert history[-1]["sender_name"] == "Zoom"
     assert "no one" in history[-1]["body"]
@@ -170,7 +213,7 @@ def test_chat_setting_updates_broadcast_system_message_and_permission(client):
     meeting, host_id = create_room(client)
     guest_id = join_guest(client, meeting["meeting_code"], "Guest")
     url = f"/ws/meetings/{meeting['meeting_code']}?participant_id={guest_id}"
-    with client.websocket_connect(url) as guest_ws:
+    with websocket_connect(client, url) as guest_ws:
         guest_ws.receive_json()
         changed = client.patch(
             f"/api/meetings/{meeting['meeting_code']}/controls",
@@ -199,8 +242,8 @@ def test_reactions_are_broadcast_and_not_persisted(client):
         db.close()
 
     url = f"/ws/meetings/{meeting['meeting_code']}?participant_id="
-    with client.websocket_connect(url + host_id) as host_ws:
-        with client.websocket_connect(url + guest_id) as guest_ws:
+    with websocket_connect(client, url + host_id) as host_ws:
+        with websocket_connect(client, url + guest_id) as guest_ws:
             host_ws.receive_json()
             host_ws.receive_json()
             guest_ws.receive_json()
@@ -244,17 +287,17 @@ def test_removed_or_unknown_participants_cannot_read_or_send_chat(client):
     assert removed.status_code == 200
     assert client.get(
         f"/api/meetings/{meeting['meeting_code']}/chat",
-        headers={"X-Participant-Id": guest_id},
+        headers=participant_headers(guest_id),
     ).status_code == 403
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws/meetings/{meeting['meeting_code']}?participant_id={guest_id}"):
+        with websocket_connect(client, f"/ws/meetings/{meeting['meeting_code']}?participant_id={guest_id}"):
             pass
 
 
 def test_chat_history_is_paginated_and_empty_messages_are_rejected(client):
     meeting, host_id = create_room(client)
     url = f"/ws/meetings/{meeting['meeting_code']}?participant_id={host_id}"
-    with client.websocket_connect(url) as host_ws:
+    with websocket_connect(client, url) as host_ws:
         host_ws.receive_json()
         host_ws.send_json({"type": "chat-message", "body": "   "})
         invalid = host_ws.receive_json()
@@ -268,11 +311,11 @@ def test_chat_history_is_paginated_and_empty_messages_are_rejected(client):
 
         first_page = client.get(
             f"/api/meetings/{meeting['meeting_code']}/chat?limit=2&offset=0",
-            headers={"X-Participant-Id": host_id},
+            headers=participant_headers(host_id),
         ).json()
         second_page = client.get(
             f"/api/meetings/{meeting['meeting_code']}/chat?limit=2&offset=2",
-            headers={"X-Participant-Id": host_id},
+            headers=participant_headers(host_id),
         ).json()
         assert len(first_page["messages"]) == 2
         assert first_page["has_more"] is True
@@ -300,7 +343,7 @@ def test_chat_permission_column_migrates_idempotently(tmp_path):
 def test_reaction_rate_limit_is_enforced(client):
     meeting, host_id = create_room(client)
     url = f"/ws/meetings/{meeting['meeting_code']}?participant_id={host_id}"
-    with client.websocket_connect(url) as host_ws:
+    with websocket_connect(client, url) as host_ws:
         host_ws.receive_json()
         responses = []
         for _ in range(6):
@@ -315,7 +358,7 @@ def test_message_rate_limit_and_signed_in_host_history_after_meeting(client):
     client.post("/api/auth/default")
     meeting, host_id = create_room(client)
     url = f"/ws/meetings/{meeting['meeting_code']}?participant_id={host_id}"
-    with client.websocket_connect(url) as host_ws:
+    with websocket_connect(client, url) as host_ws:
         host_ws.receive_json()
         for index in range(11):
             host_ws.send_json({"type": "chat-message", "body": f"Message {index}"})
@@ -331,6 +374,6 @@ def test_message_rate_limit_and_signed_in_host_history_after_meeting(client):
     )
     assert ended.status_code == 200
     history_url = f"/api/meetings/{meeting['meeting_code']}/chat"
-    assert client.get(history_url, headers={"X-Participant-Id": host_id}).status_code == 200
+    assert client.get(history_url).status_code == 200
     client.post("/api/auth/logout")
-    assert client.get(history_url, headers={"X-Participant-Id": host_id}).status_code == 403
+    assert client.get(history_url).status_code == 403
