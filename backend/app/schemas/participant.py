@@ -14,6 +14,7 @@ class ParticipantOut(BaseModel):
     is_muted: bool
     is_video_on: bool
     is_waiting: bool = False
+    allow_multi_pin: bool = False
     is_removed: bool
     joined_at: datetime
     left_at: datetime | None = None

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWebRTC } from "@/hooks/useWebRTC";
-import { endMeeting, getWaitingRoom, leaveMeeting, updateControls } from "@/lib/api";
+import { endMeeting, getWaitingRoom, leaveMeeting, reportParticipant, updateControls } from "@/lib/api";
 import type { UseMediaStreamReturn } from "@/hooks/useMediaStream";
 import type { Meeting, Participant } from "@/types/meeting";
 import { ControlBar } from "./ControlBar";
@@ -20,6 +20,7 @@ interface MeetingRoomProps {
   livekitUrl?: string | null;
   livekitToken?: string | null;
   media: UseMediaStreamReturn;
+  onMovedToWaitingRoom: () => void;
 }
 
 export function MeetingRoom({
@@ -29,10 +30,14 @@ export function MeetingRoom({
   livekitUrl,
   livekitToken,
   media,
+  onMovedToWaitingRoom,
 }: MeetingRoomProps) {
   const router = useRouter();
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
   const [askUnmuteOpen, setAskUnmuteOpen] = useState(false);
+  const [askStartVideoOpen, setAskStartVideoOpen] = useState(false);
+  const [isLocalHost, setIsLocalHost] = useState(localParticipant.is_host);
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [terminationNotice, setTerminationNotice] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<VideoViewMode>("gallery");
   const [hideSelfView, setHideSelfView] = useState(false);
@@ -53,6 +58,17 @@ export function MeetingRoom({
   const handleAskUnmute = useCallback(() => {
     setAskUnmuteOpen(true);
   }, []);
+
+  const handleAskStartVideo = useCallback(() => setAskStartVideoOpen(true), []);
+  const handleHostChanged = useCallback((role: string, hostToken?: string) => {
+    const becameHost = role === "host";
+    setIsLocalHost(becameHost);
+    if (typeof window !== "undefined") {
+      const tokenKey = `zoom_host_token_${meeting.code}`;
+      if (becameHost && hostToken) window.sessionStorage.setItem(tokenKey, hostToken);
+      else window.sessionStorage.removeItem(tokenKey);
+    }
+  }, [meeting.code]);
 
   const handleRemoved = useCallback(
     (reason?: string) => {
@@ -82,8 +98,12 @@ export function MeetingRoom({
     livekitUrl,
     livekitToken,
     enabled: !terminationNotice,
+    isMuted: media.isMuted,
     onForceMute: handleForceMute,
     onAskUnmute: handleAskUnmute,
+    onAskStartVideo: handleAskStartVideo,
+    onHostChanged: handleHostChanged,
+    onMovedToWaitingRoom,
     onRemoved: handleRemoved,
     onMeetingEnded: handleMeetingEnded,
   });
@@ -105,7 +125,7 @@ export function MeetingRoom({
   }, [media.permissionError]);
 
   const refreshWaitingParticipants = useCallback(async () => {
-    if (!localParticipant.is_host) return;
+    if (!isLocalHost) return;
     try {
       const nextWaiting = await getWaitingRoom(meeting.code, localParticipant.id);
       const previousIds = seenWaitingIdsRef.current;
@@ -125,14 +145,14 @@ export function MeetingRoom({
     } catch {
       setWaitingParticipants([]);
     }
-  }, [localParticipant.id, localParticipant.is_host, meeting.code]);
+  }, [isLocalHost, localParticipant.id, meeting.code]);
 
   useEffect(() => {
-    if (!localParticipant.is_host) return;
+    if (!isLocalHost) return;
     void refreshWaitingParticipants();
     const timer = window.setInterval(() => void refreshWaitingParticipants(), 2500);
     return () => window.clearInterval(timer);
-  }, [localParticipant.is_host, refreshWaitingParticipants]);
+  }, [isLocalHost, refreshWaitingParticipants]);
 
   const handleWaitingRoomAction = useCallback(async (action: "admit" | "deny", participantId: string) => {
     setWaitingNotifications((current) => current.filter((participant) => participant.id !== participantId));
@@ -153,6 +173,8 @@ export function MeetingRoom({
           is_muted: media.isMuted,
           is_camera_off: media.isCameraOff,
           is_screen_sharing: media.isScreenSharing,
+          is_host: isLocalHost,
+          allow_multi_pin: p.allow_multi_pin,
         }
       : p
   );
@@ -163,6 +185,7 @@ export function MeetingRoom({
     : [
         {
           ...localParticipant,
+          is_host: isLocalHost,
           is_muted: media.isMuted,
           is_camera_off: media.isCameraOff,
           is_screen_sharing: media.isScreenSharing,
@@ -235,6 +258,20 @@ export function MeetingRoom({
     }
   };
 
+  const handleAcceptStartVideo = async () => {
+    setAskStartVideoOpen(false);
+    if (!media.hasVideoTrack) {
+      if (!(await media.enableCamera())) return;
+    } else if (media.isCameraOff) {
+      media.toggleCamera();
+    }
+    try {
+      await updateControls(meeting.code, localParticipant.id, { action: "toggle_video" });
+    } catch {
+      // The live room state will reconcile this request.
+    }
+  };
+
   const handleHostMuteParticipant = async (targetId: string) => {
     try {
       await updateControls(meeting.code, localParticipant.id, {
@@ -256,6 +293,53 @@ export function MeetingRoom({
       // Ignore
     }
   };
+
+  const handleHostAskStartVideo = async (targetId: string) => {
+    await updateControls(meeting.code, localParticipant.id, {
+      action: "ask_start_video",
+      target_participant_id: targetId,
+    }).catch(() => undefined);
+  };
+
+  const handleHostRename = async (targetId: string, name: string) => {
+    await updateControls(meeting.code, localParticipant.id, {
+      action: "rename",
+      target_participant_id: targetId,
+      display_name: name,
+    }).catch(() => undefined);
+  };
+
+  const handleMakeHost = async (targetId: string) => {
+    await updateControls(meeting.code, localParticipant.id, {
+      action: "make_host",
+      target_participant_id: targetId,
+    }).catch(() => undefined);
+  };
+
+  const handleMoveToWaitingRoom = async (targetId: string) => {
+    await updateControls(meeting.code, localParticipant.id, {
+      action: "put_in_waiting_room",
+      target_participant_id: targetId,
+    }).catch(() => undefined);
+    await refreshWaitingParticipants();
+  };
+
+  const handleToggleMultiPin = async (targetId: string) => {
+    await updateControls(meeting.code, localParticipant.id, {
+      action: "allow_multi_pin",
+      target_participant_id: targetId,
+    }).catch(() => undefined);
+  };
+
+  const handleTogglePin = (participantId: string) => {
+    setPinnedIds((current) => {
+      if (current.includes(participantId)) return current.filter((id) => id !== participantId);
+      return isLocalHost || Boolean(displayParticipants.find((p) => p.id === localParticipant.id)?.allow_multi_pin)
+        ? [...current, participantId]
+        : [participantId];
+    });
+  };
+
 
   const handleHostRemoveParticipant = async (targetId: string) => {
     try {
@@ -376,7 +460,7 @@ export function MeetingRoom({
       />
 
       <div className={styles.stage}>
-        {waitingNotifications[0] && localParticipant.is_host && (
+        {waitingNotifications[0] && isLocalHost && (
           <div className={`${styles.waitingToast} ${isParticipantsOpen ? styles.waitingToastWithSidebar : ""}`} role="status" aria-live="polite">
             <span className={styles.waitingToastText}>{waitingNotifications[0].name} entered the waiting room</span>
             <button type="button" className={styles.waitingToastAdmit} onClick={() => void handleWaitingRoomAction("admit", waitingNotifications[0].id)}>
@@ -422,6 +506,8 @@ export function MeetingRoom({
           viewMode={viewMode}
           hideSelfView={hideSelfView}
           controlsVisible={effectiveControlsVisible}
+          pinnedIds={pinnedIds}
+          onTogglePin={handleTogglePin}
         />
 
         {isInitialConnecting && (
@@ -437,11 +523,19 @@ export function MeetingRoom({
             participants={displayParticipants}
             waitingParticipants={waitingParticipants}
             localParticipantId={localParticipant.id}
-            isLocalHost={localParticipant.is_host}
+            pinnedParticipantIds={pinnedIds}
+            isLocalHost={isLocalHost}
             onClose={() => setIsParticipantsOpen(false)}
             onMuteParticipant={handleHostMuteParticipant}
             onAskUnmute={handleHostAskUnmute}
+            onAskStartVideo={handleHostAskStartVideo}
             onRemoveParticipant={handleHostRemoveParticipant}
+            onMoveToWaitingRoom={handleMoveToWaitingRoom}
+            onMakeHost={handleMakeHost}
+            onRenameParticipant={handleHostRename}
+            onToggleMultiPin={handleToggleMultiPin}
+            onTogglePin={handleTogglePin}
+            onReportParticipant={(participantId, reason, details) => reportParticipant(meeting.code, localParticipant.id, { target_participant_id: participantId, reason, details })}
             onMuteAll={handleHostMuteAll}
             onAdmitParticipant={(participantId) => void handleWaitingRoomAction("admit", participantId)}
             onDenyParticipant={(participantId) => void handleWaitingRoomAction("deny", participantId)}
@@ -457,8 +551,8 @@ export function MeetingRoom({
         isCameraOff={media.isCameraOff}
         isScreenSharing={media.isScreenSharing}
         isParticipantsOpen={isParticipantsOpen}
-        participantCount={displayParticipants.length + (localParticipant.is_host ? waitingParticipants.length : 0)}
-        isHost={localParticipant.is_host}
+        participantCount={displayParticipants.length + (isLocalHost ? waitingParticipants.length : 0)}
+        isHost={isLocalHost}
         isVisible={effectiveControlsVisible}
         disabled={isInitialConnecting}
         viewMode={viewMode}
@@ -504,6 +598,15 @@ export function MeetingRoom({
                 Unmute
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {askStartVideoOpen && (
+        <div className="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="video-prompt-title">
+          <div className="modalDialogDark">
+            <div className="modalHeaderDark"><h2 id="video-prompt-title" className="modalTitle">The host is asking you to start your video</h2></div>
+            <div className="modalBody"><p className={styles.promptText}>Turn on your camera now or keep it off.</p></div>
+            <div className="modalFooterDark"><button type="button" className="btn btnGhostDark" onClick={() => setAskStartVideoOpen(false)}>Keep Video Off</button><button type="button" className="btn btnPrimary" onClick={() => void handleAcceptStartVideo()}>Start Video</button></div>
           </div>
         </div>
       )}

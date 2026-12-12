@@ -51,6 +51,10 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
             conn.exec_driver_sql(
                 "ALTER TABLE participants ADD COLUMN is_waiting BOOLEAN NOT NULL DEFAULT 0"
             )
+        if participant_cols and "allow_multi_pin" not in participant_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE participants ADD COLUMN allow_multi_pin BOOLEAN NOT NULL DEFAULT 0"
+            )
 
 
 def get_db() -> Generator[Session, None, None]:

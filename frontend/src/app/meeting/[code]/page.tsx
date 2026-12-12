@@ -35,6 +35,7 @@ export default function MeetingPage() {
     participants: Participant[];
     livekitUrl: string | null;
     livekitToken: string | null;
+    passcode: string;
   } | null>(null);
   const [waitingState, setWaitingState] = useState<{
     participantId: string;
@@ -137,6 +138,7 @@ export default function MeetingPage() {
           participants: res.participants ?? [res.participant],
           livekitUrl: res.livekit_url ?? null,
           livekitToken: res.livekit_token ?? null,
+          passcode,
         });
       }
     } catch (err) {
@@ -174,6 +176,7 @@ export default function MeetingPage() {
               participants: res.participants ?? [res.participant],
               livekitUrl: res.livekit_url ?? null,
               livekitToken: res.livekit_token ?? null,
+              passcode: waitingState.passcode,
             });
             setWaitingState(null);
           }
@@ -252,6 +255,17 @@ export default function MeetingPage() {
         livekitUrl={joinedState.livekitUrl}
         livekitToken={joinedState.livekitToken}
         media={media}
+        onMovedToWaitingRoom={() => {
+          setWaitingState({
+            participantId: joinedState.participant.id,
+            displayName: joinedState.participant.name,
+            passcode: joinedState.passcode,
+            isMuted: media.isMuted,
+            isCameraOff: media.isCameraOff,
+          });
+          setWaitingStatus("waiting");
+          setJoinedState(null);
+        }}
       />
     );
   }

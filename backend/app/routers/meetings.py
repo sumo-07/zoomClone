@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.meeting import Meeting
 from app.models.participant import Participant
+from app.models.participant_report import ParticipantReport
 from app.schemas.meeting import (
     ControlRequest,
     JoinMeetingRequest,
@@ -20,6 +21,7 @@ from app.schemas.meeting import (
     MeetingDetailResponse,
     MeetingListResponse,
     MeetingOut,
+    ParticipantReportRequest,
 )
 from app.schemas.participant import ParticipantOut
 from app.services import meeting_service
@@ -465,7 +467,10 @@ async def update_controls(
     action = payload.action
     target_id = payload.target_participant_id
     is_other_target = target_id is not None and target_id != caller.id
-    requires_host = action in {"mute_all", "remove", "end", "ask_unmute", "admit", "deny"} or (
+    requires_host = action in {
+        "mute_all", "remove", "end", "ask_unmute", "ask_start_video", "admit", "deny",
+        "rename", "make_host", "put_in_waiting_room", "allow_multi_pin",
+    } or (
         action == "toggle_mute" and is_other_target
     )
     if requires_host and caller.role != "host":
@@ -531,6 +536,85 @@ async def update_controls(
             {"type": "ask-unmute", "participant_id": target.id, "from_id": caller.id},
         )
         return {"status": "ok"}
+
+    if action == "ask_start_video":
+        if not target_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target required")
+        target = db.query(Participant).filter(
+            Participant.id == target_id,
+            Participant.meeting_id == meeting.id,
+            Participant.left_at.is_(None),
+            Participant.is_removed.is_(False),
+            Participant.is_waiting.is_(False),
+        ).first()
+        if target is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target not found")
+        await ws_manager.send_to_peer(
+            code, target.id, {"type": "ask-start-video", "participant_id": target.id, "from_id": caller.id}
+        )
+        return {"status": "ok"}
+
+    if action in {"rename", "make_host", "put_in_waiting_room", "allow_multi_pin"}:
+        if not target_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target required")
+        target = db.query(Participant).filter(
+            Participant.id == target_id,
+            Participant.meeting_id == meeting.id,
+            Participant.left_at.is_(None),
+            Participant.is_removed.is_(False),
+            Participant.is_waiting.is_(False),
+        ).first()
+        if target is None or target.id == caller.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target not found")
+
+        if action == "rename":
+            new_name = (payload.display_name or "").strip()
+            if not new_name:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name required")
+            target.display_name = new_name
+            db.commit()
+            db.refresh(target)
+            await ws_manager.broadcast(
+                code, {"type": "participant-updated", "participant": _participant_payload(target)}
+            )
+            return {"status": "renamed", "participant": _participant_payload(target)}
+
+        if action == "allow_multi_pin":
+            target.allow_multi_pin = not target.allow_multi_pin
+            db.commit()
+            db.refresh(target)
+            await ws_manager.broadcast(
+                code, {"type": "participant-updated", "participant": _participant_payload(target)}
+            )
+            return {"status": "updated", "participant": _participant_payload(target)}
+
+        if action == "make_host":
+            caller.role = "participant"
+            target.role = "host"
+            meeting.host_secret = secrets.token_urlsafe(32)
+            new_host_token = meeting.host_secret
+            db.commit()
+            db.refresh(caller)
+            db.refresh(target)
+            await ws_manager.send_to_peer(
+                code, target.id, {"type": "host-changed", "role": "host", "host_token": new_host_token}
+            )
+            await ws_manager.send_to_peer(
+                code, caller.id, {"type": "host-changed", "role": "participant"}
+            )
+            await ws_manager.broadcast(
+                code, {"type": "participant-updated", "participant": _participant_payload(caller)}
+            )
+            await ws_manager.broadcast(
+                code, {"type": "participant-updated", "participant": _participant_payload(target)}
+            )
+            return {"status": "host_changed", "participant": _participant_payload(target)}
+
+        target.is_waiting = True
+        db.commit()
+        await ws_manager.send_to_peer(code, target.id, {"type": "moved-to-waiting-room"})
+        await ws_manager.broadcast(code, {"type": "peer-left", "participant_id": target.id}, exclude_id=target.id)
+        return {"status": "waiting", "participant_id": target.id}
 
     if action == "mute_all":
         active_others = (
@@ -616,6 +700,42 @@ async def update_controls(
     db.commit()
     await ws_manager.broadcast(code, {"type": "meeting-ended", "meeting_code": code})
     return {"status": "ended", "meeting_code": code}
+
+
+@router.post("/{code}/reports", status_code=status.HTTP_201_CREATED)
+async def report_participant(
+    code: str,
+    payload: ParticipantReportRequest,
+    x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Persist a participant report submitted by an active meeting attendee."""
+    meeting = _get_meeting_or_404(db, code)
+    if not x_participant_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    reporter = db.query(Participant).filter(
+        Participant.id == x_participant_id,
+        Participant.meeting_id == meeting.id,
+        Participant.left_at.is_(None),
+        Participant.is_removed.is_(False),
+        Participant.is_waiting.is_(False),
+    ).first()
+    target = db.query(Participant).filter(
+        Participant.id == payload.target_participant_id,
+        Participant.meeting_id == meeting.id,
+    ).first()
+    if reporter is None or target is None or reporter.id == target.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    report = ParticipantReport(
+        meeting_id=meeting.id,
+        reporter_id=reporter.id,
+        target_id=target.id,
+        reason=payload.reason,
+        details=payload.details.strip() if payload.details else None,
+    )
+    db.add(report)
+    db.commit()
+    return {"status": "reported", "report_id": report.id}
 
 
 @router.post("/{code}/leave")

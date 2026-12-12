@@ -646,3 +646,76 @@ def test_second_user_claiming_is_host_without_valid_token_is_downgraded(client: 
     )
     assert wrong_token.status_code == 200
     assert wrong_token.json()["role"] == "participant"
+
+
+def test_participant_menu_controls_and_report_flow(client: TestClient):
+    created = client.post(
+        "/api/meetings", json={"title": "Participant controls", "is_instant": True}
+    ).json()
+    code = created["meeting_code"]
+    host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host", "host_token": created["host_token"]},
+    ).json()
+    guest = client.post(
+        f"/api/meetings/{code}/join", json={"display_name": "Guest"}
+    ).json()
+    host_id = host["participant_id"]
+    guest_id = guest["participant_id"]
+    headers = {"X-Participant-Id": host_id}
+
+    renamed = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers=headers,
+        json={"action": "rename", "target_participant_id": guest_id, "display_name": "Renamed guest"},
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["participant"]["display_name"] == "Renamed guest"
+
+    multi_pin = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers=headers,
+        json={"action": "allow_multi_pin", "target_participant_id": guest_id},
+    )
+    assert multi_pin.status_code == 200
+    assert multi_pin.json()["participant"]["allow_multi_pin"] is True
+
+    report = client.post(
+        f"/api/meetings/{code}/reports",
+        headers=headers,
+        json={"target_participant_id": guest_id, "reason": "other", "details": "Please review"},
+    )
+    assert report.status_code == 201
+    assert report.json()["status"] == "reported"
+
+    moved = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers=headers,
+        json={"action": "put_in_waiting_room", "target_participant_id": guest_id},
+    )
+    assert moved.status_code == 200
+    waiting = client.get(f"/api/meetings/{code}/waiting-room", headers=headers).json()
+    assert [participant["id"] for participant in waiting] == [guest_id]
+
+    admitted = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers=headers,
+        json={"action": "admit", "target_participant_id": guest_id},
+    )
+    assert admitted.status_code == 200
+
+    transferred = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers=headers,
+        json={"action": "make_host", "target_participant_id": guest_id},
+    )
+    assert transferred.status_code == 200
+    old_host_action = client.patch(
+        f"/api/meetings/{code}/controls", headers=headers, json={"action": "mute_all"}
+    )
+    assert old_host_action.status_code == 403
+    new_host_waiting_room = client.get(
+        f"/api/meetings/{code}/waiting-room",
+        headers={"X-Participant-Id": guest_id},
+    )
+    assert new_host_waiting_room.status_code == 200

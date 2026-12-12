@@ -21,11 +21,19 @@ interface ParticipantsSidebarProps {
   participants: Participant[];
   waitingParticipants: Participant[];
   localParticipantId: string;
+  pinnedParticipantIds: string[];
   isLocalHost: boolean;
   onClose: () => void;
   onMuteParticipant: (participantId: string) => void;
   onAskUnmute: (participantId: string) => void;
+  onAskStartVideo: (participantId: string) => void;
   onRemoveParticipant: (participantId: string) => void;
+  onMoveToWaitingRoom: (participantId: string) => void;
+  onMakeHost: (participantId: string) => void;
+  onRenameParticipant: (participantId: string, name: string) => void;
+  onToggleMultiPin: (participantId: string) => void;
+  onTogglePin: (participantId: string) => void;
+  onReportParticipant: (participantId: string, reason: "disruptive" | "inappropriate" | "spam" | "other", details?: string) => Promise<void>;
   onMuteAll: () => void;
   onAdmitParticipant: (participantId: string) => void;
   onDenyParticipant: (participantId: string) => void;
@@ -45,11 +53,19 @@ export function ParticipantsSidebar({
   participants,
   waitingParticipants,
   localParticipantId,
+  pinnedParticipantIds,
   isLocalHost,
   onClose,
   onMuteParticipant,
   onAskUnmute,
+  onAskStartVideo,
   onRemoveParticipant,
+  onMoveToWaitingRoom,
+  onMakeHost,
+  onRenameParticipant,
+  onToggleMultiPin,
+  onTogglePin,
+  onReportParticipant,
   onMuteAll,
   onAdmitParticipant,
   onDenyParticipant,
@@ -62,6 +78,10 @@ export function ParticipantsSidebar({
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isPoppedOut, setIsPoppedOut] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [reportTarget, setReportTarget] = useState<Participant | null>(null);
+  const [reportReason, setReportReason] = useState<"disruptive" | "inappropriate" | "spam" | "other">("disruptive");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportError, setReportError] = useState<string | null>(null);
 
   const handleInvite = async () => {
     const ok = await copyInviteLink(meetingCode);
@@ -143,6 +163,7 @@ export function ParticipantsSidebar({
           const key = p.id || `participant-${idx}`;
           const isSelf = p.id === localParticipantId;
           const showHostActions = isLocalHost && !isSelf;
+          const showMenu = !isSelf;
           const showSelfActions = isLocalHost && isSelf;
           const menuOpen = openMenuId === p.id;
 
@@ -211,7 +232,7 @@ export function ParticipantsSidebar({
                   </div>
                 )}
 
-                {showHostActions && (
+                {showMenu && (
                   <div className={styles.moreWrap}>
                     <button
                       type="button"
@@ -224,22 +245,37 @@ export function ParticipantsSidebar({
 
                     {menuOpen && (
                       <div className={styles.menu} role="menu">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className={styles.menuItem}
-                          onClick={() => {
+                        {isLocalHost && p.is_camera_off && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                          setOpenMenuId(null);
+                          onAskStartVideo(p.id);
+                        }}>Ask For Start Video</button>}
+                        <div className={styles.menuDivider} />
+                        <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                          setOpenMenuId(null);
+                          onTogglePin(p.id);
+                        }}>{pinnedParticipantIds.includes(p.id) ? "Remove Pin" : "Add Pin"}</button>
+                        {isLocalHost && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                          setOpenMenuId(null);
+                          onMakeHost(p.id);
+                        }}>Make Host</button>}
+                        {isLocalHost && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                          setOpenMenuId(null);
+                          const nextName = window.prompt("Enter a new display name", p.name)?.trim();
+                          if (nextName) onRenameParticipant(p.id, nextName);
+                        }}>Rename</button>}
+                        {isLocalHost && <>
+                          <div className={styles.menuDivider} />
+                          <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
                             setOpenMenuId(null);
-                            if (p.is_muted) {
-                              onAskUnmute(p.id);
-                            } else {
-                              onMuteParticipant(p.id);
-                            }
-                          }}
-                        >
-                          {p.is_muted ? "Ask to unmute" : "Mute"}
-                        </button>
-                        <button
+                            onToggleMultiPin(p.id);
+                          }}>{p.allow_multi_pin ? "Disallow Multi-pin" : "Allow to Multi-pin"}</button>
+                          <div className={styles.menuDivider} />
+                          <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+                            setOpenMenuId(null);
+                            onMoveToWaitingRoom(p.id);
+                          }}>Put in Waiting Room</button>
+                        </>}
+                        {isLocalHost && <button
                           type="button"
                           role="menuitem"
                           className={`${styles.menuItem} ${styles.menuItemDanger}`}
@@ -249,7 +285,12 @@ export function ParticipantsSidebar({
                           }}
                         >
                           Remove
-                        </button>
+                        </button>}
+                        <button type="button" role="menuitem" className={`${styles.menuItem} ${styles.menuItemDanger}`} onClick={() => {
+                          setOpenMenuId(null);
+                          setReportTarget(p);
+                          setReportError(null);
+                        }}>Report</button>
                       </div>
                     )}
                   </div>
@@ -260,6 +301,30 @@ export function ParticipantsSidebar({
           })}
         </section>
       </div>
+
+      {reportTarget && (
+        <div className={styles.reportBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setReportTarget(null); }}>
+          <form className={styles.reportDialog} onSubmit={async (event) => {
+            event.preventDefault();
+            setReportError(null);
+            try {
+              await onReportParticipant(reportTarget.id, reportReason, reportDetails.trim() || undefined);
+              setReportTarget(null);
+              setReportDetails("");
+            } catch (error) {
+              setReportError(error instanceof Error ? error.message : "Could not submit report.");
+            }
+          }}>
+            <h3>Report {reportTarget.name}</h3>
+            <label>Reason<select value={reportReason} onChange={(event) => setReportReason(event.target.value as typeof reportReason)}>
+              <option value="disruptive">Disruptive behavior</option><option value="inappropriate">Inappropriate content</option><option value="spam">Spam</option><option value="other">Other</option>
+            </select></label>
+            <label>Details<textarea value={reportDetails} maxLength={1000} onChange={(event) => setReportDetails(event.target.value)} /></label>
+            {reportError && <p className={styles.reportError}>{reportError}</p>}
+            <div className={styles.reportActions}><button type="button" onClick={() => setReportTarget(null)}>Cancel</button><button type="submit">Submit report</button></div>
+          </form>
+        </div>
+      )}
 
       <div className={styles.footer}>
         <button type="button" className={styles.footerPillBtn} onClick={handleInvite}>

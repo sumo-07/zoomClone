@@ -58,6 +58,7 @@ export interface RawParticipant {
   is_video_on?: boolean;
   is_screen_sharing?: boolean;
   is_waiting?: boolean;
+  allow_multi_pin?: boolean;
   joined_at?: string;
 }
 
@@ -119,6 +120,7 @@ export function normalizeParticipant(
           : false,
     is_screen_sharing: Boolean(r.is_screen_sharing),
     is_waiting: Boolean(r.is_waiting),
+    allow_multi_pin: Boolean(r.allow_multi_pin),
     joined_at: r.joined_at,
   };
 }
@@ -325,6 +327,22 @@ export function updateControls(
     headers: {
       "X-Participant-Id": participantId,
     },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function reportParticipant(
+  code: string,
+  participantId: string,
+  payload: {
+    target_participant_id: string;
+    reason: "disruptive" | "inappropriate" | "spam" | "other";
+    details?: string;
+  }
+): Promise<void> {
+  await request(`/api/meetings/${encodeURIComponent(code)}/reports`, {
+    method: "POST",
+    headers: { "X-Participant-Id": participantId },
     body: JSON.stringify(payload),
   });
 }

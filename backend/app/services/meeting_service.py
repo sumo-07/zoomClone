@@ -184,6 +184,14 @@ async def mark_participant_left(
     db: Session, meeting: Meeting, participant: Participant
 ) -> None:
     """Mark a participant as having left, notify peers, and arm auto-end if room is empty."""
+    if participant.is_waiting and not participant.is_removed:
+        ws_manager.disconnect(meeting.meeting_code, participant.id)
+        await ws_manager.broadcast(
+            meeting.meeting_code,
+            {"type": "peer-left", "participant_id": participant.id},
+            exclude_id=participant.id,
+        )
+        return
     if participant.left_at is None:
         participant.left_at = datetime.now(timezone.utc)
         db.commit()

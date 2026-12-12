@@ -12,8 +12,13 @@ ControlAction = Literal[
     "remove",
     "end",
     "ask_unmute",
+    "ask_start_video",
     "admit",
     "deny",
+    "rename",
+    "make_host",
+    "put_in_waiting_room",
+    "allow_multi_pin",
 ]
 
 
@@ -131,6 +136,13 @@ class ControlRequest(BaseModel):
 
     action: ControlAction
     target_participant_id: str | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class ParticipantReportRequest(BaseModel):
+    target_participant_id: str = Field(..., min_length=1, max_length=36)
+    reason: Literal["disruptive", "inappropriate", "spam", "other"]
+    details: str | None = Field(default=None, max_length=1000)
 
 
 class LeaveMeetingRequest(BaseModel):
