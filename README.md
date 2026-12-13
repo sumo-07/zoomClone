@@ -13,7 +13,7 @@ A fullstack Zoom Web App clone featuring LiveKit Cloud SFU media routing (with n
   - **Primary:** **LiveKit Cloud SFU** (`livekit-api` token minting + `livekit-client` room connection) when `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` are configured.
   - **Fallback:** Native peer-to-peer WebRTC Mesh (`RTCPeerConnection`) with FastAPI WebSocket signaling (`offer`, `answer`, `ice-candidate`) when LiveKit env vars are absent.
   - **Live Room Events:** Instant host controls (`force-mute`, `ask-unmute`, `removed`, `meeting-ended`), waiting room updates, chat messages, and ephemeral reactions over `WS /ws/meetings/{code}?participant_id=<id>`.
-- **Authentication & Security:** Email/password accounts (PBKDF2 password hashing, 7-day HS256 JWTs in HTTP-only cookies), shared default-user continuation (`Alex Morgan`), and per-meeting signed participant tokens (`X-Participant-Token` / WebSocket subprotocol) alongside `X-Participant-Id` and `host_secret` checks.
+- **Authentication & Security:** Email/password accounts (PBKDF2 password hashing, 7-day HS256 JWTs in HTTP-only cookies), shared default-user continuation (`Alex Morgan`), per-meeting signed participant tokens (`X-Participant-Token` / WebSocket subprotocol) alongside `X-Participant-Id`, and server-verified `host_token` (`host_secret`) checks that preserve host privileges on rejoin while preventing other default users from claiming host on an already-live meeting.
 
 ---
 
@@ -197,12 +197,12 @@ flowchart TD
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET` | `/api/meetings` | List upcoming, live, and recent/expired meetings for the current owner. |
-| `POST` | `/api/meetings` | Create an instant, scheduled, or recurring meeting (returns `host_secret`). |
+| `POST` | `/api/meetings` | Create an instant, scheduled, or recurring meeting (returns `host_token`). |
 | `GET` / `PUT` / `DELETE` | `/api/meetings/{code}` | Fetch meeting details, update settings/schedule, or delete meeting. |
 | `GET` | `/api/meetings/{code}/passcode` | Retrieve passcode for an authorized host. |
 | `GET` | `/api/meetings/{code}/waiting-room` | List waiting participants for the host. |
 | `GET` | `/api/meetings/{code}/waiting-room/status` | Poll admission/removal status for a waiting participant. |
-| `POST` | `/api/meetings/{code}/join` | Join/restart meeting; issues participant ID, `participant_token`, and LiveKit credentials (if configured). |
+| `POST` | `/api/meetings/{code}/join` | Join/restart meeting; issues participant ID, `participant_token`, `host_token` (to the host only, preserving host role on rejoin while blocking host hijacking on live meetings), and LiveKit credentials (if configured). |
 | `PATCH` | `/api/meetings/{code}/controls` | Host/participant actions (`mute`, `unmute`, `mute-all`, `admit`, `remove`, `end`, `lock`, `waiting-room`, permissions). |
 | `POST` | `/api/meetings/{code}/reports` | Submit a participant abuse/conduct report. |
 | `POST` | `/api/meetings/{code}/leave` | Leave meeting and start the 45-second auto-end timer if room is empty. |
