@@ -714,14 +714,31 @@ export function MeetingRoom({
   const pipParticipant = useMemo(() => {
     const screenSharer = displayParticipants.find((p) => p.is_screen_sharing);
     if (screenSharer) return screenSharer;
-    const unmutedRemote = displayParticipants.find(
-      (p) => p.id !== localParticipant.id && !p.is_muted
-    );
-    if (unmutedRemote) return unmutedRemote;
-    const firstRemote = displayParticipants.find((p) => p.id !== localParticipant.id);
-    if (firstRemote) return firstRemote;
+
+    const remotes = displayParticipants.filter((p) => p.id !== localParticipant.id);
+    if (remotes.length > 0) {
+      for (const speakerId of activeSpeakerIds) {
+        const speakingRemote = remotes.find((p) => p.id === speakerId);
+        if (speakingRemote) return speakingRemote;
+      }
+      let latestRemote: Participant | null = null;
+      let latestSpoke = 0;
+      for (const remote of remotes) {
+        const ts = lastSpokeAt[remote.id] ?? 0;
+        if (ts > latestSpoke) {
+          latestSpoke = ts;
+          latestRemote = remote;
+        }
+      }
+      if (latestRemote) return latestRemote;
+
+      const unmutedRemote = remotes.find((p) => !p.is_muted);
+      if (unmutedRemote) return unmutedRemote;
+      return remotes[0];
+    }
+
     return displayParticipants.find((p) => p.id === localParticipant.id) ?? localParticipant;
-  }, [displayParticipants, localParticipant]);
+  }, [displayParticipants, localParticipant, activeSpeakerIds, lastSpokeAt]);
 
   const pipStream =
     pipParticipant.id === localParticipant.id
