@@ -62,11 +62,7 @@ export const VideoTile = React.memo(function VideoTile({
   const tileClasses = [
     styles.tile,
     compact ? styles.tileCompact : "",
-    isActiveSpeaker
-      ? styles.tileActiveSpeaker
-      : participant.is_host
-        ? styles.tileHighlight
-        : "",
+    isActiveSpeaker ? styles.tileActiveSpeaker : "",
     isPinned ? styles.tilePinned : "",
   ]
     .filter(Boolean)
