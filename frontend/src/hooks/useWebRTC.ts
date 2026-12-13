@@ -75,10 +75,26 @@ function buildWsUrl(meetingCode: string, participantId: string): string {
   return `${base}/ws/meetings/${encodeURIComponent(meetingCode)}?participant_id=${encodeURIComponent(participantId)}`;
 }
 
-const SCREEN_SHARE_ENCODING = {
-  maxBitrate: 2_500_000,
+const CAMERA_VIDEO_ENCODING = {
+  maxBitrate: 1_500_000,
   maxFramerate: 30,
 } as const;
+
+const SCREEN_SHARE_ENCODING = {
+  maxBitrate: 3_000_000,
+  maxFramerate: 60,
+} as const;
+
+function applyLowLatencyPlayout(receiver?: RTCRtpReceiver | null) {
+  if (!receiver) return;
+  try {
+    if ("playoutDelayHint" in receiver) {
+      (receiver as RTCRtpReceiver & { playoutDelayHint?: number }).playoutDelayHint = 0.03;
+    }
+  } catch {
+    // Ignore unsupported playoutDelayHint across browsers
+  }
+}
 
 async function applyP2PVideoParameters(sender: RTCRtpSender, isScreenShare: boolean) {
   try {
@@ -90,8 +106,8 @@ async function applyP2PVideoParameters(sender: RTCRtpSender, isScreenShare: bool
       params.degradationPreference = "maintain-resolution";
       params.encodings[0].maxBitrate = SCREEN_SHARE_ENCODING.maxBitrate;
     } else {
-      params.degradationPreference = "balanced";
-      delete params.encodings[0].maxBitrate;
+      params.degradationPreference = "maintain-framerate";
+      params.encodings[0].maxBitrate = CAMERA_VIDEO_ENCODING.maxBitrate;
     }
     await sender.setParameters(params);
   } catch {
@@ -200,6 +216,7 @@ export function useWebRTC({
         } else {
           await room.localParticipant.publishTrack(videoTrack, {
             source: Track.Source.Camera,
+            videoEncoding: CAMERA_VIDEO_ENCODING,
             degradationPreference: "maintain-framerate",
           });
         }
@@ -246,6 +263,7 @@ export function useWebRTC({
     const audioTracks: MediaStreamTrack[] = [];
     participant.trackPublications.forEach((pub) => {
       if (!pub.isSubscribed || !pub.track?.mediaStreamTrack) return;
+      applyLowLatencyPlayout(pub.track.receiver);
       const track = pub.track.mediaStreamTrack;
       if (track.kind === "video") {
         if (pub.source === Track.Source.ScreenShare) {
@@ -310,8 +328,8 @@ export function useWebRTC({
           }
         } else {
           const sender = pc.addTrack(track, localStream);
-          if (track.kind === "video" && track.contentHint === "detail") {
-            void applyP2PVideoParameters(sender, true);
+          if (track.kind === "video") {
+            void applyP2PVideoParameters(sender, track.contentHint === "detail");
           }
         }
       });
@@ -406,8 +424,8 @@ export function useWebRTC({
       if (stream) {
         stream.getTracks().forEach((track) => {
           const sender = pc.addTrack(track, stream);
-          if (track.kind === "video" && track.contentHint === "detail") {
-            void applyP2PVideoParameters(sender, true);
+          if (track.kind === "video") {
+            void applyP2PVideoParameters(sender, track.contentHint === "detail");
           }
         });
       }
@@ -423,6 +441,7 @@ export function useWebRTC({
       };
 
       pc.ontrack = (event) => {
+        applyLowLatencyPlayout(event.receiver);
         const [inboundStream] = event.streams;
         if (inboundStream) {
           setRemoteStreams((prev) => ({
@@ -522,6 +541,7 @@ export function useWebRTC({
             } else {
               await room.localParticipant.publishTrack(newTrack, {
                 source: Track.Source.Camera,
+                videoEncoding: CAMERA_VIDEO_ENCODING,
                 degradationPreference: "maintain-framerate",
               });
             }
@@ -989,8 +1009,12 @@ export function useWebRTC({
         dynacast: true,
         stopLocalTrackOnUnpublish: false,
         publishDefaults: {
+          videoEncoding: CAMERA_VIDEO_ENCODING,
           screenShareEncoding: SCREEN_SHARE_ENCODING,
-          degradationPreference: "maintain-resolution",
+          degradationPreference: "maintain-framerate",
+          simulcast: true,
+          dtx: true,
+          red: true,
         },
       });
       roomRef.current = room;
@@ -1003,8 +1027,9 @@ export function useWebRTC({
         if (disposed) return;
         rebuildRemoteStream(participant);
       });
-      room.on(RoomEvent.TrackSubscribed, (_track, _pub, participant) => {
+      room.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
         if (disposed) return;
+        applyLowLatencyPlayout(track.receiver);
         rebuildRemoteStream(participant);
       });
       room.on(RoomEvent.TrackUnsubscribed, (_track, _pub, participant) => {

@@ -40,6 +40,18 @@ export interface UseMediaStreamReturn {
   ensureLiveMedia: (wantAudio: boolean, wantVideo: boolean) => Promise<boolean>;
 }
 
+const AUDIO_CONSTRAINTS: MediaTrackConstraints = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+};
+
+const CAMERA_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
+  width: { ideal: 1280 },
+  height: { ideal: 720 },
+  frameRate: { ideal: 30, max: 30 },
+};
+
 export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStreamReturn {
   const {
     initialMuted = false,
@@ -125,12 +137,31 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       let media: MediaStream;
       try {
         media = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+          audio: AUDIO_CONSTRAINTS,
+          video: { ...CAMERA_VIDEO_CONSTRAINTS, facingMode: "user" },
         });
-      } catch {
-        // Fallback to audio-only if camera is unavailable or denied
-        media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } catch (primaryErr) {
+        const primaryName = primaryErr instanceof DOMException ? primaryErr.name : "";
+        if (primaryName === "NotAllowedError" || primaryName === "PermissionDeniedError") {
+          throw primaryErr;
+        }
+        try {
+          // Fallback to relaxed camera constraints before dropping video
+          media = await navigator.mediaDevices.getUserMedia({
+            audio: AUDIO_CONSTRAINTS,
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+          });
+        } catch {
+          try {
+            // Fallback to audio-only if camera is unavailable or denied
+            media = await navigator.mediaDevices.getUserMedia({
+              audio: AUDIO_CONSTRAINTS,
+              video: false,
+            });
+          } catch {
+            media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          }
+        }
       }
 
       if (isCancelled?.()) {
@@ -148,6 +179,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       });
       videoTracks.forEach((t) => {
         t.enabled = !isCameraOffRef.current;
+        t.contentHint = "motion";
       });
 
       cameraStreamRef.current = media;
@@ -315,6 +347,9 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     fallbackDeviceId = ""
   ) => {
     replacement.enabled = kind === "audio" ? !isMutedRef.current : !isCameraOffRef.current;
+    if (kind === "video") {
+      replacement.contentHint = "motion";
+    }
     const currentCamera = cameraStreamRef.current;
     const oldTracks = currentCamera?.getTracks().filter((track) => track.kind === kind) ?? [];
     const updatedCamera = new MediaStream();
@@ -383,12 +418,25 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     let replacementStream: MediaStream | null = null;
     try {
       if (kind === "audio") {
-        const audio = deviceId ? { deviceId: { exact: deviceId } } : true;
-        replacementStream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+        const audio: MediaTrackConstraints = deviceId
+          ? { deviceId: { exact: deviceId }, ...AUDIO_CONSTRAINTS }
+          : AUDIO_CONSTRAINTS;
+        try {
+          replacementStream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+        } catch (err) {
+          const name = err instanceof DOMException ? err.name : "";
+          if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+            throw err;
+          }
+          const fallbackAudio: MediaTrackConstraints | boolean = deviceId
+            ? { deviceId: { exact: deviceId } }
+            : true;
+          replacementStream = await navigator.mediaDevices.getUserMedia({ audio: fallbackAudio, video: false });
+        }
       } else {
         const primaryVideo: MediaTrackConstraints | boolean = deviceId
-          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-          : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facingModeRef.current };
+          ? { deviceId: { exact: deviceId }, ...CAMERA_VIDEO_CONSTRAINTS }
+          : { ...CAMERA_VIDEO_CONSTRAINTS, facingMode: facingModeRef.current };
         const fallbackVideo: MediaTrackConstraints | boolean = deviceId
           ? { deviceId: { exact: deviceId } }
           : true;
@@ -425,7 +473,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     let replacementStream: MediaStream | null = null;
     try {
       replacementStream = await acquireVideoStreamWithFallback(
-        { facingMode: { exact: nextFacing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        { facingMode: { exact: nextFacing }, ...CAMERA_VIDEO_CONSTRAINTS },
         { facingMode: { exact: nextFacing } }
       );
       const replacement = replacementStream.getVideoTracks()[0];
@@ -500,7 +548,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
           video: {
             width: { ideal: 1920 },
             height: { ideal: 1080 },
-            frameRate: { ideal: 15, max: 30 },
+            frameRate: { ideal: 30, max: 60 },
           },
           audio: false,
         });
