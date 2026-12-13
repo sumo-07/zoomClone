@@ -70,8 +70,9 @@ export default function MeetingPage() {
   }, [pendingWaiting, meetingCode, clearPendingWaiting]);
 
   useEffect(() => {
-    document.title = meeting?.title || meetingCode || "Meeting";
-  }, [meeting?.title, meetingCode]);
+    const resolvedTitle = isSameActiveSession ? activeSession?.meeting.title : meeting?.title;
+    document.title = resolvedTitle || meetingCode || "Meeting";
+  }, [isSameActiveSession, activeSession?.meeting.title, meeting?.title, meetingCode]);
 
   const requestAndEnableMedia = async () => {
     const acquired = await media.retryMedia();
