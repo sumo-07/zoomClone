@@ -17,6 +17,7 @@ import {
   ExitMinimizeIcon,
   MicOffIcon,
   MicOnIcon,
+  ShareScreenIcon,
   VideoOffIcon,
   VideoOnIcon,
 } from "@/components/Icons";
@@ -767,6 +768,11 @@ export function MeetingRoom({
     }
   }, [isMinimized, isPipLocal, pipStream]);
 
+  const activeScreenSharer = useMemo(
+    () => displayParticipants.find((p) => p.is_screen_sharing) ?? null,
+    [displayParticipants]
+  );
+
   if (terminationNotice) {
     return (
       <div className={styles.endedCard}>
@@ -948,6 +954,32 @@ export function MeetingRoom({
             >
               <CloseIcon size={14} />
             </button>
+          </div>
+        )}
+
+        {activeScreenSharer && (
+          <div
+            className={`${styles.screenShareBanner} ${
+              activeScreenSharer.id === localParticipant.id ? styles.screenShareBannerSelf : ""
+            } ${!effectiveControlsVisible ? styles.screenShareBannerImmersed : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            <ShareScreenIcon size={15} className={styles.screenShareIcon} />
+            <span className={styles.screenShareText}>
+              {activeScreenSharer.id === localParticipant.id
+                ? "You are screen sharing"
+                : `${activeScreenSharer.name} is sharing their screen`}
+            </span>
+            {activeScreenSharer.id === localParticipant.id && (
+              <button
+                type="button"
+                className={styles.screenShareStopBtn}
+                onClick={() => void handleToggleScreenShare()}
+              >
+                Stop Share
+              </button>
+            )}
           </div>
         )}
 
