@@ -9,6 +9,7 @@ class ConnectionManager:
 
     def __init__(self) -> None:
         self.rooms: dict[str, dict[str, WebSocket]] = {}
+        self.screen_sharers: dict[str, set[str]] = {}
 
     async def connect(
         self, meeting_code: str, participant_id: str, websocket: WebSocket,
@@ -19,12 +20,32 @@ class ConnectionManager:
         room[participant_id] = websocket
 
     def disconnect(self, meeting_code: str, participant_id: str) -> None:
+        sharers = self.screen_sharers.get(meeting_code)
+        if sharers:
+            sharers.discard(participant_id)
+            if not sharers:
+                self.screen_sharers.pop(meeting_code, None)
+
         room = self.rooms.get(meeting_code)
         if not room:
             return
         room.pop(participant_id, None)
         if not room:
             self.rooms.pop(meeting_code, None)
+
+    def set_screen_sharing(self, meeting_code: str, participant_id: str, is_sharing: bool) -> None:
+        if is_sharing:
+            self.screen_sharers.setdefault(meeting_code, set()).add(participant_id)
+            return
+        sharers = self.screen_sharers.get(meeting_code)
+        if not sharers:
+            return
+        sharers.discard(participant_id)
+        if not sharers:
+            self.screen_sharers.pop(meeting_code, None)
+
+    def get_screen_sharers(self, meeting_code: str) -> list[str]:
+        return list(self.screen_sharers.get(meeting_code, set()))
 
     def get_peer_ids(self, meeting_code: str, exclude_id: str | None = None) -> list[str]:
         room = self.rooms.get(meeting_code, {})

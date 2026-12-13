@@ -49,6 +49,7 @@ export interface UseWebRTCReturn {
   disconnect: () => void;
   sendChatMessage: (body: string, recipientParticipantId: string | null) => boolean;
   sendReaction: (emoji: string) => boolean;
+  sendScreenShareState: (isScreenSharing: boolean) => boolean;
 }
 
 function getIceServers(): RTCIceServer[] {
@@ -204,12 +205,23 @@ export function useWebRTC({
     const identity = participant.identity;
     if (!identity) return;
 
-    const tracks: MediaStreamTrack[] = [];
+    const screenVideoTracks: MediaStreamTrack[] = [];
+    const cameraVideoTracks: MediaStreamTrack[] = [];
+    const audioTracks: MediaStreamTrack[] = [];
     participant.trackPublications.forEach((pub) => {
-      if (pub.isSubscribed && pub.track?.mediaStreamTrack) {
-        tracks.push(pub.track.mediaStreamTrack);
+      if (!pub.isSubscribed || !pub.track?.mediaStreamTrack) return;
+      const track = pub.track.mediaStreamTrack;
+      if (track.kind === "video") {
+        if (pub.source === Track.Source.ScreenShare) {
+          screenVideoTracks.push(track);
+        } else {
+          cameraVideoTracks.push(track);
+        }
+      } else {
+        audioTracks.push(track);
       }
     });
+    const tracks = [...screenVideoTracks, ...cameraVideoTracks, ...audioTracks];
 
     setRemoteStreams((prev) => {
       if (tracks.length === 0) {
@@ -261,7 +273,15 @@ export function useWebRTC({
   }, [localStream, syncLocalTracksToRoom, applyLocalAudioMute]);
 
   const setInitialParticipants = useCallback((list: Participant[]) => {
-    setParticipants(list.map((p) => normalizeParticipant(p)));
+    setParticipants((prev) => {
+      const prevSharing = new Map(prev.map((p) => [p.id, Boolean(p.is_screen_sharing)]));
+      return list.map((p) => {
+        const normalized = normalizeParticipant(p);
+        return prevSharing.get(normalized.id)
+          ? { ...normalized, is_screen_sharing: true }
+          : normalized;
+      });
+    });
   }, []);
 
   const sendWS = useCallback((msg: Partial<WSMessage>) => {
@@ -286,6 +306,13 @@ export function useWebRTC({
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify({ type: "reaction", emoji }));
+    return true;
+  }, []);
+
+  const sendScreenShareState = useCallback((isScreenSharing: boolean) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({ type: "screen-share", is_screen_sharing: isScreenSharing }));
     return true;
   }, []);
 
@@ -433,16 +460,17 @@ export function useWebRTC({
     }
 
     const tasks: Promise<void>[] = [];
-    peersRef.current.forEach((pc) => {
+    peersRef.current.forEach((pc, peerId) => {
       const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
       if (videoSender) {
         tasks.push(videoSender.replaceTrack(newTrack).catch(() => {}));
       } else if (newTrack && localStreamRef.current) {
         pc.addTrack(newTrack, localStreamRef.current);
+        tasks.push(createAndSendOffer(peerId));
       }
     });
     await Promise.all(tasks);
-  }, []);
+  }, [createAndSendOffer]);
 
   const updateActiveSpeakers = useCallback((nextIds: string[]) => {
     const prev = activeSpeakerIdsRef.current;
@@ -600,6 +628,9 @@ export function useWebRTC({
           }
           case "peers": {
             const rawPeers = msg.peers ?? [];
+            const screenSharers = new Set<string>(
+              Array.isArray(msg.screen_sharers) ? msg.screen_sharers.map(String) : []
+            );
             const peerIds: string[] = [];
             const normalizedPeers: Participant[] = [];
 
@@ -619,14 +650,28 @@ export function useWebRTC({
               // Merge self + existing peers
               const byId = new Map<string, Participant>();
               prev.forEach((p) => {
-                if (p.id) byId.set(p.id, p);
+                if (p.id) {
+                  byId.set(p.id, {
+                    ...p,
+                    is_screen_sharing:
+                      p.id === participantId
+                        ? p.is_screen_sharing
+                        : screenSharers.has(p.id) || Boolean(p.is_screen_sharing),
+                  });
+                }
               });
               normalizedPeers.forEach((p) => {
-                byId.set(p.id, { ...byId.get(p.id), ...p });
+                const existing = byId.get(p.id);
+                byId.set(p.id, {
+                  ...existing,
+                  ...p,
+                  is_screen_sharing:
+                    screenSharers.has(p.id) || Boolean(existing?.is_screen_sharing) || Boolean(p.is_screen_sharing),
+                });
               });
               for (const id of peerIds) {
                 if (!byId.has(id)) {
-                  byId.set(id, normalizeParticipant({ id }));
+                  byId.set(id, normalizeParticipant({ id, is_screen_sharing: screenSharers.has(id) }));
                 }
               }
               return Array.from(byId.values());
@@ -646,11 +691,23 @@ export function useWebRTC({
               msg.participant ?? (msg.participant_id ? { id: msg.participant_id } : null);
             if (rawJoined) {
               const joined = normalizeParticipant(rawJoined);
+              const hasExplicitSharing =
+                typeof rawJoined === "object" && "is_screen_sharing" in rawJoined;
               if (joined.id) {
                 setParticipants((prev) => {
                   const exists = prev.some((p) => p.id === joined.id);
                   return exists
-                    ? prev.map((p) => (p.id === joined.id ? { ...p, ...joined } : p))
+                    ? prev.map((p) =>
+                        p.id === joined.id
+                          ? {
+                              ...p,
+                              ...joined,
+                              is_screen_sharing: hasExplicitSharing
+                                ? joined.is_screen_sharing
+                                : p.is_screen_sharing,
+                            }
+                          : p
+                      )
                     : [...prev, joined];
                 });
               }
@@ -732,6 +789,8 @@ export function useWebRTC({
           case "participant-updated": {
             if (msg.participant) {
               const updated = normalizeParticipant(msg.participant);
+              const hasExplicitSharing =
+                typeof msg.participant === "object" && "is_screen_sharing" in msg.participant;
               if (updated.id) {
                 if (updated.is_muted && activeSpeakerIdsRef.current.includes(updated.id)) {
                   const next = activeSpeakerIdsRef.current.filter((id) => id !== updated.id);
@@ -741,10 +800,32 @@ export function useWebRTC({
                 setParticipants((prev) => {
                   const exists = prev.some((p) => p.id === updated.id);
                   return exists
-                    ? prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
+                    ? prev.map((p) =>
+                        p.id === updated.id
+                          ? {
+                              ...p,
+                              ...updated,
+                              is_screen_sharing: hasExplicitSharing
+                                ? updated.is_screen_sharing
+                                : p.is_screen_sharing,
+                            }
+                          : p
+                      )
                     : [...prev, updated];
                 });
               }
+            }
+            break;
+          }
+          case "screen-share": {
+            const sharerId = typeof msg.participant_id === "string" ? msg.participant_id : "";
+            const isSharing = Boolean(msg.is_screen_sharing);
+            if (sharerId) {
+              setParticipants((prev) =>
+                prev.map((p) =>
+                  p.id === sharerId ? { ...p, is_screen_sharing: isSharing } : p
+                )
+              );
             }
             break;
           }
@@ -1031,5 +1112,6 @@ export function useWebRTC({
     disconnect,
     sendChatMessage,
     sendReaction,
+    sendScreenShareState,
   };
 }

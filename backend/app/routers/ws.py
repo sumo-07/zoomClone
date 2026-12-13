@@ -77,6 +77,15 @@ async def meeting_websocket(
     await websocket.send_json(
         {"type": "peers", "peers": ws_manager.get_peer_ids(code, exclude_id=participant_id)}
     )
+    for sharer_id in ws_manager.get_screen_sharers(code):
+        if sharer_id != participant_id:
+            await websocket.send_json(
+                {
+                    "type": "screen-share",
+                    "participant_id": sharer_id,
+                    "is_screen_sharing": True,
+                }
+            )
     await ws_manager.broadcast(
         code,
         {
@@ -162,6 +171,20 @@ async def meeting_websocket(
                     db.close()
                 continue
 
+            if msg_type == "screen-share":
+                is_sharing = bool(data.get("is_screen_sharing"))
+                ws_manager.set_screen_sharing(code, participant_id, is_sharing)
+                await ws_manager.broadcast(
+                    code,
+                    {
+                        "type": "screen-share",
+                        "participant_id": participant_id,
+                        "is_screen_sharing": is_sharing,
+                    },
+                    exclude_id=participant_id,
+                )
+                continue
+
             if msg_type in _SIGNALING_TYPES and target_id:
                 await ws_manager.send_to_peer(
                     code,
@@ -176,6 +199,18 @@ async def meeting_websocket(
         ping_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await ping_task
+
+        if participant_id in ws_manager.get_screen_sharers(code):
+            ws_manager.set_screen_sharing(code, participant_id, False)
+            await ws_manager.broadcast(
+                code,
+                {
+                    "type": "screen-share",
+                    "participant_id": participant_id,
+                    "is_screen_sharing": False,
+                },
+                exclude_id=participant_id,
+            )
 
         db = database.SessionLocal()
         try:

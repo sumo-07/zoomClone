@@ -56,7 +56,9 @@ export const VideoGrid = React.memo(function VideoGrid({
 
   const visibleParticipants = useMemo(() => {
     const base = hideSelfView
-      ? participants.filter((p) => p.id !== localParticipantId)
+      ? participants.filter(
+          (p) => p.id !== localParticipantId || Boolean(p.is_screen_sharing)
+        )
       : participants;
 
     if (activeSpeakerIds.length === 0 && Object.keys(lastSpokeAt).length === 0) {

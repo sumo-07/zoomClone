@@ -218,6 +218,7 @@ export function MeetingRoom({
     disconnect,
     sendChatMessage,
     sendReaction,
+    sendScreenShareState,
   } = useWebRTC({
     meetingCode: meeting.code,
     participantId: localParticipant.id,
@@ -340,6 +341,18 @@ export function MeetingRoom({
       setHasConnectedOnce(true);
     }
   }, [isConnected]);
+
+  const prevScreenSharingRef = useRef(false);
+  useEffect(() => {
+    if (!isConnected) {
+      prevScreenSharingRef.current = false;
+      return;
+    }
+    if (media.isScreenSharing !== prevScreenSharingRef.current) {
+      prevScreenSharingRef.current = media.isScreenSharing;
+      sendScreenShareState(media.isScreenSharing);
+    }
+  }, [isConnected, media.isScreenSharing, sendScreenShareState]);
 
   useEffect(() => {
     if (media.permissionError) {
