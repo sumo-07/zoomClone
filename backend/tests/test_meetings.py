@@ -59,6 +59,8 @@ def client(tmp_path, monkeypatch):
 
     app.dependency_overrides[database.get_db] = override_get_db
     with ParticipantAwareTestClient(app) as test_client:
+        auth_res = test_client.post("/api/auth/default")
+        assert auth_res.status_code == 200
         yield test_client
 
     for task in list(meeting_service._auto_end_timers.values()):
@@ -119,7 +121,6 @@ def test_accounts_have_isolated_meeting_lists(client: TestClient):
     assert private.status_code == 201
     assert {m["title"] for m in client.get("/api/meetings").json()["upcoming"]} == {"Private account"}
     client.post("/api/auth/default")
-    client.cookies.clear()
     default_titles = {m["title"] for m in client.get("/api/meetings").json()["upcoming"]}
     assert "Shared default" in default_titles
     assert "Private account" not in default_titles
@@ -146,6 +147,8 @@ def test_account_owner_controls_edit_delete_and_guests_stay_off_dashboard(client
     client.cookies.clear()
     guest = client.post(f"/api/meetings/{code}/join", json={"display_name": "Guest", "passcode": passcode})
     assert guest.status_code == 200
+    assert client.get("/api/meetings").status_code == 401
+    assert client.post("/api/auth/default").status_code == 200
     assert all(item["meeting_code"] != code for item in client.get("/api/meetings").json()["upcoming"])
 
 
@@ -461,6 +464,13 @@ def test_signed_up_account_meeting_rejects_cookie_less_edit_while_default_user_c
     private_code = created.json()["meeting_code"]
 
     client.cookies.clear()
+    unauthenticated = client.put(
+        f"/api/meetings/{private_code}",
+        json={"title": "Unauthorized Edit"},
+    )
+    assert unauthenticated.status_code == 401
+
+    assert client.post("/api/auth/default").status_code == 200
     forbidden = client.put(
         f"/api/meetings/{private_code}",
         json={"title": "Unauthorized Edit"},
