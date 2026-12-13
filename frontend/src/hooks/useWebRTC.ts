@@ -128,13 +128,22 @@ async function syncLiveKitVideoTrack(room: Room, newTrack: MediaStreamTrack | nu
   }
   if (newTrack && newTrack.readyState === "live") {
     if (cameraPub?.track) {
-      if (cameraPub.track.mediaStreamTrack !== newTrack) {
-        await (cameraPub.track as LocalVideoTrack).replaceTrack(newTrack, {
-          userProvidedTrack: true,
+      if (cameraPub.track.mediaStreamTrack.readyState === "ended") {
+        await room.localParticipant.unpublishTrack(cameraPub.track, false);
+        await room.localParticipant.publishTrack(newTrack, {
+          source: Track.Source.Camera,
+          videoEncoding: CAMERA_VIDEO_ENCODING,
+          degradationPreference: "maintain-framerate",
         });
-      }
-      if (cameraPub.isMuted && newTrack.enabled) {
-        await (cameraPub.track as LocalVideoTrack).unmute();
+      } else {
+        if (cameraPub.track.mediaStreamTrack !== newTrack) {
+          await (cameraPub.track as LocalVideoTrack).replaceTrack(newTrack, {
+            userProvidedTrack: true,
+          });
+        }
+        if (cameraPub.isMuted && newTrack.enabled) {
+          await (cameraPub.track as LocalVideoTrack).unmute();
+        }
       }
     } else {
       await room.localParticipant.publishTrack(newTrack, {
