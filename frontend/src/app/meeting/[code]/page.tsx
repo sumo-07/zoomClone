@@ -8,7 +8,7 @@ import { PreJoinScreen } from "@/components/meeting/PreJoinScreen";
 import { WaitingRoomScreen } from "@/components/meeting/WaitingRoomScreen";
 import { WorkplaceMeetingShell } from "@/components/meeting/WorkplaceMeetingShell";
 import { useMeetingSession } from "@/context/MeetingSessionContext";
-import { getMeeting, getWaitingRoomStatus, joinMeeting, leaveMeeting } from "@/lib/api";
+import { getCurrentAccount, getMeeting, getWaitingRoomStatus, joinMeeting, leaveMeeting } from "@/lib/api";
 import type { Meeting, WaitingRoomStatus } from "@/types/meeting";
 import styles from "./page.module.css";
 
@@ -19,9 +19,11 @@ export default function MeetingPage() {
 
   const rawCode = params?.code ?? "";
   const meetingCode = decodeURIComponent(rawCode).replace(/\s+/g, "");
-  const initialName = searchParams.get("name") || "";
+  const queryName = searchParams.get("name") || "";
   const initialPasscode = searchParams.get("pwd") || "";
   const occurrenceAt = searchParams.get("occurrence");
+  const [accountName, setAccountName] = useState("");
+  const initialName = queryName || accountName;
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [loadingMeeting, setLoadingMeeting] = useState(true);
@@ -68,6 +70,23 @@ export default function MeetingPage() {
       clearPendingWaiting();
     }
   }, [pendingWaiting, meetingCode, clearPendingWaiting]);
+
+  useEffect(() => {
+    if (queryName) return;
+    let cancelled = false;
+    void getCurrentAccount()
+      .then((account) => {
+        if (!cancelled && account.name) {
+          setAccountName(account.name);
+        }
+      })
+      .catch(() => {
+        // Guest without an active session enters their display name on Pre-Join.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [queryName]);
 
   useEffect(() => {
     const resolvedTitle = isSameActiveSession ? activeSession?.meeting.title : meeting?.title;

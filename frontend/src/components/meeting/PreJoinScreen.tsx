@@ -53,10 +53,17 @@ export function PreJoinScreen({
   onJoin,
 }: PreJoinScreenProps) {
   const [name, setName] = useState(initialName);
+  const [hasEditedName, setHasEditedName] = useState(false);
   const [passcode, setPasscode] = useState(initialPasscode ?? "");
   const [showPermissionPrompt, setShowPermissionPrompt] = useState(true);
   const [requestingMedia, setRequestingMedia] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (initialName && !hasEditedName && !name) {
+      setName(initialName);
+    }
+  }, [initialName, hasEditedName, name]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -176,7 +183,10 @@ export function PreJoinScreen({
               className="formInputDark"
               placeholder="Enter your display name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setHasEditedName(true);
+                setName(e.target.value);
+              }}
               required
             />
           </div>
