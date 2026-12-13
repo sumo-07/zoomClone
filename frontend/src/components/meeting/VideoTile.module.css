@@ -34,6 +34,16 @@
   box-shadow: inset 0 0 0 2px #48dd5d;
 }
 
+.tileActiveSpeaker::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 3px solid #48dd5d;
+  pointer-events: none;
+  z-index: 6;
+}
+
 .tilePinned {
   box-shadow: inset 0 0 0 2px #0e71eb;
 }
@@ -151,6 +161,11 @@
 
 .micOffIcon {
   color: #e02828;
+  flex-shrink: 0;
+}
+
+.micOnIcon {
+  color: #48dd5d;
   flex-shrink: 0;
 }
 

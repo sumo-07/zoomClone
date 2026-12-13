@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { FullscreenIcon, MicOffIcon } from "@/components/Icons";
+import { FullscreenIcon, MicOffIcon, MicOnIcon } from "@/components/Icons";
 import { getInitials } from "@/lib/meeting";
 import type { Participant } from "@/types/meeting";
 import styles from "./VideoTile.module.css";
@@ -145,8 +145,12 @@ export const VideoTile = React.memo(function VideoTile({
       <div
         className={`${styles.namePill} ${compact ? styles.namePillCompact : ""}`}
       >
-        {participant.is_muted && (
+        {participant.is_muted ? (
           <MicOffIcon size={compact ? 14 : 16} className={styles.micOffIcon} />
+        ) : (
+          isActiveSpeaker && (
+            <MicOnIcon size={compact ? 14 : 16} className={styles.micOnIcon} />
+          )
         )}
         <span className={styles.nameText}>
           {participant.name}
