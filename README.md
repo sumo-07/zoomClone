@@ -2,6 +2,11 @@
 
 A fullstack Zoom Web App clone featuring LiveKit Cloud SFU media routing (with native WebRTC mesh fallback), screen sharing, instant and recurring meeting scheduling, waiting room & passcode security, pre-join device preview, persistent embedded/PiP meeting sessions, real-time chat, reactions, and host controls.
 
+## Live Deployment
+
+- **Deployed App (Vercel):** [https://zoom-clone-ujjawal.vercel.app](https://zoom-clone-ujjawal.vercel.app)
+- **Backend Cold-Start Note:** The FastAPI backend is hosted on **Render's free tier**, which spins down after inactivity—please allow **30–60 seconds** for the first request to wake the server up.
+
 ---
 
 ## Overview & Tech Stack
