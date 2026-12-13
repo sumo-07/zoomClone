@@ -185,6 +185,65 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+.leaveToast {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  padding: 10px 12px 10px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(15, 17, 20, 0.94);
+  color: #f7f9fa;
+  box-shadow: var(--shadow-lg);
+}
+
+.leaveToastWithSidebar {
+  left: calc(50% - 180px);
+}
+
+.leaveToastText {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .leaveToastWithSidebar {
+    left: 50%;
+    z-index: 70;
+  }
+
+  .leaveToastText {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.leaveToastDismiss {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--text-on-dark-muted);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.leaveToastDismiss:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
 .endedCard {
   height: 100%;
   display: flex;

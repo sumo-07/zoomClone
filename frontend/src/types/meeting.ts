@@ -200,6 +200,7 @@ export interface WSMessage {
   to?: string;
   target_id?: string;
   participant_id?: string;
+  display_name?: string;
   participant?: Participant | Record<string, unknown>;
   peers?: Array<string | Participant | Record<string, unknown>>;
   sdp?: RTCSessionDescriptionInit;

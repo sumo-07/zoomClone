@@ -805,7 +805,7 @@ def test_websocket_signaling_and_disconnect(client: TestClient):
         left_msg = ws1.receive_json()
         while left_msg.get("type") == "ping":
             left_msg = ws1.receive_json()
-        assert left_msg == {"type": "peer-left", "participant_id": p2}
+        assert left_msg == {"type": "peer-left", "participant_id": p2, "display_name": "Peer 2"}
 
 
 def test_join_returns_livekit_token_when_configured(client: TestClient, monkeypatch):

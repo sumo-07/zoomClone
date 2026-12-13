@@ -29,6 +29,7 @@ export interface UseWebRTCOptions {
   onMovedToWaitingRoom?: () => void;
   onRemoved?: (reason?: string) => void;
   onMeetingEnded?: () => void;
+  onPeerLeft?: (participantId: string, displayName?: string) => void;
   onChatMessage?: (message: MeetingChatMessage) => void;
   onChatError?: (code: string, message: string) => void;
   onReaction?: (reaction: MeetingReaction) => void;
@@ -88,6 +89,7 @@ export function useWebRTC({
   onMovedToWaitingRoom,
   onRemoved,
   onMeetingEnded,
+  onPeerLeft,
   onChatMessage,
   onChatError,
   onReaction,
@@ -105,6 +107,8 @@ export function useWebRTC({
   const roomRef = useRef<Room | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const participantsRef = useRef<Participant[]>(participants);
+  participantsRef.current = participants;
   const localStreamRef = useRef<MediaStream | null>(localStream);
   const isMutedRef = useRef(isMuted);
   isMutedRef.current = isMuted;
@@ -114,8 +118,8 @@ export function useWebRTC({
   const reconnectAttemptRef = useRef(0);
 
   // Keep latest callbacks in refs so WS listeners never go stale
-  const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated });
-  callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated };
+  const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onPeerLeft, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated });
+  callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onPeerLeft, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated };
 
   const syncLocalTracksToRoom = useCallback(async (room: Room, stream: MediaStream | null) => {
     if (!stream || room.state !== ConnectionState.Connected) return;
@@ -612,7 +616,13 @@ export function useWebRTC({
               } else {
                 removeRemoteStream(leftId);
               }
+              const leaving = participantsRef.current.find((p) => p.id === leftId);
+              const resolvedName =
+                typeof msg.display_name === "string" && msg.display_name.trim()
+                  ? msg.display_name.trim()
+                  : leaving?.name;
               setParticipants((prev) => prev.filter((p) => p.id !== leftId));
+              callbacksRef.current.onPeerLeft?.(leftId, resolvedName);
             }
             break;
           }

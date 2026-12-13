@@ -85,8 +85,10 @@ export function MeetingRoom({
   const [permissionToastDismissed, setPermissionToastDismissed] = useState(false);
   const [waitingParticipants, setWaitingParticipants] = useState<Participant[]>([]);
   const [waitingNotifications, setWaitingNotifications] = useState<Participant[]>([]);
+  const [leaveNotification, setLeaveNotification] = useState<{ id: string; name: string } | null>(null);
   const seenWaitingIdsRef = useRef<Set<string> | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leaveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
   const pipAudioRef = useRef<HTMLAudioElement | null>(null);
   const chatPopoutChannelRef = useRef<BroadcastChannel | null>(null);
@@ -179,6 +181,30 @@ export function MeetingRoom({
     setTerminationNotice("This meeting has been ended by the host.");
   }, [media]);
 
+  const dismissLeaveNotification = useCallback(() => {
+    if (leaveToastTimerRef.current) {
+      clearTimeout(leaveToastTimerRef.current);
+      leaveToastTimerRef.current = null;
+    }
+    setLeaveNotification(null);
+  }, []);
+
+  const handlePeerLeft = useCallback(
+    (leftParticipantId: string, displayName?: string) => {
+      if (!isLocalHost || leftParticipantId === localParticipant.id) return;
+      const name = displayName?.trim() || "A participant";
+      if (leaveToastTimerRef.current) {
+        clearTimeout(leaveToastTimerRef.current);
+      }
+      setLeaveNotification({ id: leftParticipantId, name });
+      leaveToastTimerRef.current = setTimeout(() => {
+        setLeaveNotification(null);
+        leaveToastTimerRef.current = null;
+      }, 4000);
+    },
+    [isLocalHost, localParticipant.id]
+  );
+
   const {
     participants,
     remoteStreams,
@@ -206,6 +232,7 @@ export function MeetingRoom({
     onMovedToWaitingRoom,
     onRemoved: handleRemoved,
     onMeetingEnded: handleMeetingEnded,
+    onPeerLeft: handlePeerLeft,
     onChatMessage: handleChatMessage,
     onChatError: handleChatError,
     onReaction: handleReaction,
@@ -216,6 +243,10 @@ export function MeetingRoom({
   useEffect(() => () => {
     reactionTimersRef.current.forEach((timer) => clearTimeout(timer));
     reactionTimersRef.current.clear();
+    if (leaveToastTimerRef.current) {
+      clearTimeout(leaveToastTimerRef.current);
+      leaveToastTimerRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
@@ -842,6 +873,25 @@ export function MeetingRoom({
 
       <div className={styles.stage}>
         <FloatingReactions reactions={activeReactions} />
+        {leaveNotification && isLocalHost && (
+          <div
+            className={`${styles.leaveToast} ${isParticipantsOpen || isChatOpen ? styles.leaveToastWithSidebar : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className={styles.leaveToastText}>
+              {leaveNotification.name} left the meeting
+            </span>
+            <button
+              type="button"
+              className={styles.leaveToastDismiss}
+              onClick={dismissLeaveNotification}
+              aria-label="Dismiss participant left notification"
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        )}
         {waitingNotifications[0] && isLocalHost && (
           <div className={`${styles.waitingToast} ${isParticipantsOpen ? styles.waitingToastWithSidebar : ""}`} role="status" aria-live="polite">
             <span className={styles.waitingToastText}>{waitingNotifications[0].name} entered the waiting room</span>
