@@ -257,7 +257,6 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
 
       {activeSession && !isMinimized && (
         <WorkplaceMeetingShell
-          profileName={activeSession.participant.is_host ? undefined : activeSession.participant.name}
           onNavigateTab={(section) => minimizeMeeting(section)}
         />
       )}
