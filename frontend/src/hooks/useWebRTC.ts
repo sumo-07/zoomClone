@@ -733,6 +733,11 @@ export function useWebRTC({
             if (msg.participant) {
               const updated = normalizeParticipant(msg.participant);
               if (updated.id) {
+                if (updated.is_muted && activeSpeakerIdsRef.current.includes(updated.id)) {
+                  const next = activeSpeakerIdsRef.current.filter((id) => id !== updated.id);
+                  activeSpeakerIdsRef.current = next;
+                  setActiveSpeakerIds(next);
+                }
                 setParticipants((prev) => {
                   const exists = prev.some((p) => p.id === updated.id);
                   return exists

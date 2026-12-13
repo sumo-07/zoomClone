@@ -201,7 +201,7 @@ export const VideoGrid = React.memo(function VideoGrid({
                   stream={stream}
                   isLocal={isLocal}
                   compact
-                  isActiveSpeaker={activeSpeakerIds.includes(p.id)}
+                  isActiveSpeaker={!p.is_muted && activeSpeakerIds.includes(p.id)}
                   onPin={onTogglePin}
                   isPinned={pinnedIds.includes(p.id)}
                 />
@@ -215,7 +215,7 @@ export const VideoGrid = React.memo(function VideoGrid({
             participant={primaryParticipant}
             stream={primaryStream}
             isLocal={isPrimaryLocal}
-            isActiveSpeaker={activeSpeakerIds.includes(primaryParticipant.id)}
+            isActiveSpeaker={!primaryParticipant.is_muted && activeSpeakerIds.includes(primaryParticipant.id)}
             onPin={onTogglePin}
             isPinned={pinnedIds.includes(primaryParticipant.id)}
             onFullscreen={primaryParticipant.is_screen_sharing ? handleFullscreen : undefined}
@@ -251,7 +251,7 @@ export const VideoGrid = React.memo(function VideoGrid({
               participant={p}
               stream={stream}
               isLocal={isLocal}
-              isActiveSpeaker={activeSpeakerIds.includes(p.id)}
+              isActiveSpeaker={!p.is_muted && activeSpeakerIds.includes(p.id)}
               onPin={onTogglePin}
               isPinned={pinnedIds.includes(p.id)}
             />
