@@ -89,10 +89,62 @@ function applyLowLatencyPlayout(receiver?: RTCRtpReceiver | null) {
   if (!receiver) return;
   try {
     if ("playoutDelayHint" in receiver) {
-      (receiver as RTCRtpReceiver & { playoutDelayHint?: number }).playoutDelayHint = 0.03;
+      (receiver as RTCRtpReceiver & { playoutDelayHint?: number }).playoutDelayHint = 0.04;
     }
   } catch {
     // Ignore unsupported playoutDelayHint across browsers
+  }
+}
+
+async function syncLiveKitVideoTrack(room: Room, newTrack: MediaStreamTrack | null) {
+  const isScreenShare = newTrack?.contentHint === "detail";
+  const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
+  const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
+  const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
+
+  if (isScreenShare && newTrack) {
+    if (cameraPub?.track) {
+      await room.localParticipant.unpublishTrack(cameraPub.track, false);
+    }
+    if (screenPub?.track) {
+      if (screenPub.track.mediaStreamTrack !== newTrack) {
+        await (screenPub.track as LocalVideoTrack).replaceTrack(newTrack, {
+          userProvidedTrack: true,
+        });
+      }
+    } else {
+      await room.localParticipant.publishTrack(newTrack, {
+        source: Track.Source.ScreenShare,
+        simulcast: false,
+        screenShareEncoding: SCREEN_SHARE_ENCODING,
+        degradationPreference: "maintain-resolution",
+      });
+    }
+    return;
+  }
+
+  if (screenPub?.track) {
+    await room.localParticipant.unpublishTrack(screenPub.track, false);
+  }
+  if (newTrack && newTrack.readyState === "live") {
+    if (cameraPub?.track) {
+      if (cameraPub.track.mediaStreamTrack !== newTrack) {
+        await (cameraPub.track as LocalVideoTrack).replaceTrack(newTrack, {
+          userProvidedTrack: true,
+        });
+      }
+      if (cameraPub.isMuted && newTrack.enabled) {
+        await (cameraPub.track as LocalVideoTrack).unmute();
+      }
+    } else {
+      await room.localParticipant.publishTrack(newTrack, {
+        source: Track.Source.Camera,
+        videoEncoding: CAMERA_VIDEO_ENCODING,
+        degradationPreference: "maintain-framerate",
+      });
+    }
+  } else if (cameraPub?.track) {
+    await room.localParticipant.unpublishTrack(cameraPub.track, false);
   }
 }
 
@@ -202,37 +254,9 @@ export function useWebRTC({
           }
         }
 
-        const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
-        const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
-        const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
         if (videoTrack) {
-          const isScreenShare = videoTrack.contentHint === "detail";
-          const targetSource = isScreenShare ? Track.Source.ScreenShare : Track.Source.Camera;
-          const targetPub = isScreenShare ? screenPub : cameraPub;
-          if (videoPubs.some((p) => p.source === targetSource && p.track?.mediaStreamTrack === videoTrack)) {
-            return;
-          }
           try {
-            if (targetPub?.track) {
-              if (targetPub.track.mediaStreamTrack !== videoTrack) {
-                await (targetPub.track as LocalVideoTrack).replaceTrack(videoTrack, {
-                  userProvidedTrack: true,
-                });
-              }
-            } else if (isScreenShare) {
-              await room.localParticipant.publishTrack(videoTrack, {
-                source: Track.Source.ScreenShare,
-                simulcast: false,
-                screenShareEncoding: SCREEN_SHARE_ENCODING,
-                degradationPreference: "maintain-resolution",
-              });
-            } else {
-              await room.localParticipant.publishTrack(videoTrack, {
-                source: Track.Source.Camera,
-                videoEncoding: CAMERA_VIDEO_ENCODING,
-                degradationPreference: "maintain-framerate",
-              });
-            }
+            await syncLiveKitVideoTrack(room, videoTrack);
           } catch {
             // Ignore track publish race during disconnect
           }
@@ -523,51 +547,8 @@ export function useWebRTC({
     if (room && room.state === ConnectionState.Connected) {
       await enqueueLkTrackOp(async () => {
         if (room.state !== ConnectionState.Connected) return;
-        const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
-        const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
-        const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
         try {
-          if (isScreenShare && newTrack) {
-            if (screenPub?.track) {
-              if (screenPub.track.mediaStreamTrack === newTrack) {
-                return;
-              }
-              await (screenPub.track as LocalVideoTrack).replaceTrack(newTrack, {
-                userProvidedTrack: true,
-              });
-            } else {
-              await room.localParticipant.publishTrack(newTrack, {
-                source: Track.Source.ScreenShare,
-                simulcast: false,
-                screenShareEncoding: SCREEN_SHARE_ENCODING,
-                degradationPreference: "maintain-resolution",
-              });
-            }
-          } else {
-            if (screenPub?.track) {
-              await room.localParticipant.unpublishTrack(screenPub.track, false);
-            }
-            if (newTrack) {
-              if (cameraPub?.track) {
-                if (cameraPub.track.mediaStreamTrack !== newTrack) {
-                  await (cameraPub.track as LocalVideoTrack).replaceTrack(newTrack, {
-                    userProvidedTrack: true,
-                  });
-                }
-                if (cameraPub.isMuted && newTrack.enabled) {
-                  await (cameraPub.track as LocalVideoTrack).unmute();
-                }
-              } else {
-                await room.localParticipant.publishTrack(newTrack, {
-                  source: Track.Source.Camera,
-                  videoEncoding: CAMERA_VIDEO_ENCODING,
-                  degradationPreference: "maintain-framerate",
-                });
-              }
-            } else if (cameraPub?.track) {
-              await room.localParticipant.unpublishTrack(cameraPub.track, false);
-            }
-          }
+          await syncLiveKitVideoTrack(room, newTrack);
         } catch {
           // Ignore track replacement errors during disconnect
         }
