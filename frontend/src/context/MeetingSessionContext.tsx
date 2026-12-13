@@ -57,6 +57,8 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
   const router = useRouter();
   const pathname = usePathname();
   const media = useMediaStream({ autoStart: false });
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
 
   const [activeSession, setActiveSession] = useState<ActiveMeetingSession | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -83,6 +85,14 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
   }, [pathname, activeMeetingCode]);
 
   const startMeetingSession = useCallback((session: ActiveMeetingSession) => {
+    const currentMedia = mediaRef.current;
+    currentMedia.setMutedState(session.initialMuted);
+    currentMedia.setCameraOff(session.initialCameraOff);
+    const wantAudio = !session.initialMuted;
+    const wantVideo = !session.initialCameraOff;
+    if ((wantAudio && !currentMedia.hasAudioTrack) || (wantVideo && !currentMedia.hasVideoTrack)) {
+      void currentMedia.ensureLiveMedia(wantAudio, wantVideo);
+    }
     setPendingWaiting(null);
     setActiveSession(session);
     setIsMinimized(false);

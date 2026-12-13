@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { type RailSection } from "@/components/dashboard/SideRail";
@@ -48,6 +48,8 @@ export default function MeetingPage() {
     startMeetingSession,
     endMeetingSession,
   } = useMeetingSession();
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
 
   const isSameActiveSession = activeSession?.meeting.code === meetingCode;
 
@@ -199,6 +201,15 @@ export default function MeetingPage() {
         setWaitingStatus(status);
         if (status === "admitted") {
           setIsJoining(true);
+          const currentMedia = mediaRef.current;
+          const wantAudio = !waitingState.isMuted;
+          const wantVideo = !waitingState.isCameraOff;
+          currentMedia.setMutedState(waitingState.isMuted);
+          currentMedia.setCameraOff(waitingState.isCameraOff);
+          if ((wantAudio && !currentMedia.hasAudioTrack) || (wantVideo && !currentMedia.hasVideoTrack)) {
+            await currentMedia.ensureLiveMedia(wantAudio, wantVideo);
+            if (cancelled) return;
+          }
           const res = await joinMeeting(meetingCode, {
             name: waitingState.displayName,
             participant_id: waitingState.participantId,

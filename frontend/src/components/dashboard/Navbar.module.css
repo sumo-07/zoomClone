@@ -24,6 +24,10 @@
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
   user-select: none;
 }
 

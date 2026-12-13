@@ -120,8 +120,8 @@ export function useWebRTC({
   const syncLocalTracksToRoom = useCallback(async (room: Room, stream: MediaStream | null) => {
     if (!stream || room.state !== ConnectionState.Connected) return;
 
-    const audioTrack = stream.getAudioTracks()[0] ?? null;
-    const videoTrack = stream.getVideoTracks()[0] ?? null;
+    const audioTrack = stream.getAudioTracks().find((t) => t.readyState === "live") ?? null;
+    const videoTrack = stream.getVideoTracks().find((t) => t.readyState === "live") ?? null;
 
     const audioPub = Array.from(room.localParticipant.audioTrackPublications.values())[0];
     if (audioTrack) {
@@ -452,7 +452,7 @@ export function useWebRTC({
       const room = roomRef.current;
       roomRef.current = null;
       room.removeAllListeners();
-      void room.disconnect();
+      void room.disconnect(false);
     }
     closeAllConnections();
     setIsConnected(false);
@@ -752,9 +752,18 @@ export function useWebRTC({
       const room = new Room({
         adaptiveStream: true,
         dynacast: true,
+        stopLocalTrackOnUnpublish: false,
       });
       roomRef.current = room;
 
+      room.on(RoomEvent.Connected, () => {
+        if (disposed) return;
+        room.remoteParticipants.forEach((p) => rebuildRemoteStream(p));
+      });
+      room.on(RoomEvent.ParticipantConnected, (participant) => {
+        if (disposed) return;
+        rebuildRemoteStream(participant);
+      });
       room.on(RoomEvent.TrackSubscribed, (_track, _pub, participant) => {
         if (disposed) return;
         rebuildRemoteStream(participant);
@@ -782,7 +791,7 @@ export function useWebRTC({
         await room.connect(url, token);
         if (disposed || intentionalCloseRef.current) {
           room.removeAllListeners();
-          await room.disconnect();
+          await room.disconnect(false);
           return;
         }
         room.remoteParticipants.forEach((p) => rebuildRemoteStream(p));

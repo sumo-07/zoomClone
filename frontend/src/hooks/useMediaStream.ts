@@ -34,6 +34,7 @@ export interface UseMediaStreamReturn {
   stopScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => void;
   stopAllTracks: () => void;
   retryMedia: () => Promise<boolean>;
+  ensureLiveMedia: (wantAudio: boolean, wantVideo: boolean) => Promise<boolean>;
 }
 
 export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStreamReturn {
@@ -73,6 +74,26 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     }
   }, []);
 
+  const syncTrackPresence = useCallback((media: MediaStream | null) => {
+    const liveAudio = Boolean(media?.getAudioTracks().some((t) => t.readyState === "live"));
+    const liveVideo = Boolean(media?.getVideoTracks().some((t) => t.readyState === "live"));
+    setHasAudioTrack(liveAudio);
+    setHasVideoTrack(liveVideo);
+    if (!liveVideo) {
+      isCameraOffRef.current = true;
+      setIsCameraOff(true);
+    }
+  }, []);
+
+  const attachEndedListeners = useCallback((media: MediaStream) => {
+    const handleEnded = () => {
+      syncTrackPresence(cameraStreamRef.current);
+    };
+    media.getTracks().forEach((track) => {
+      track.addEventListener("ended", handleEnded, { once: true });
+    });
+  }, [syncTrackPresence]);
+
   const stopAllTracks = useCallback(() => {
     cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
     screenStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -80,6 +101,8 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     screenStreamRef.current = null;
     setStream(null);
     setIsScreenSharing(false);
+    setHasAudioTrack(false);
+    setHasVideoTrack(false);
   }, []);
 
   const requestMedia = useCallback(async (isCancelled?: () => boolean): Promise<boolean> => {
@@ -124,11 +147,14 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       });
 
       cameraStreamRef.current = media;
-      setHasAudioTrack(audioTracks.length > 0);
-      setHasVideoTrack(videoTracks.length > 0);
+      attachEndedListeners(media);
+      const liveAudioTracks = audioTracks.filter((t) => t.readyState === "live");
+      const liveVideoTracks = videoTracks.filter((t) => t.readyState === "live");
+      setHasAudioTrack(liveAudioTracks.length > 0);
+      setHasVideoTrack(liveVideoTracks.length > 0);
       setSelectedAudioDeviceId(audioTracks[0]?.getSettings().deviceId ?? "");
       setSelectedVideoDeviceId(videoTracks[0]?.getSettings().deviceId ?? "");
-      if (videoTracks.length === 0) {
+      if (liveVideoTracks.length === 0) {
         isCameraOffRef.current = true;
         setIsCameraOff(true);
       }
@@ -154,10 +180,33 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
         setIsLoading(false);
       }
     }
-  }, [refreshInputDevices]);
+  }, [attachEndedListeners, refreshInputDevices]);
 
   const retryMedia = useCallback(async (): Promise<boolean> => {
     return requestMedia();
+  }, [requestMedia]);
+
+  const ensureLiveMedia = useCallback(async (wantAudio: boolean, wantVideo: boolean): Promise<boolean> => {
+    const current = cameraStreamRef.current;
+    const liveAudio = Boolean(current?.getAudioTracks().some((t) => t.readyState === "live"));
+    const liveVideo = Boolean(current?.getVideoTracks().some((t) => t.readyState === "live"));
+    if ((!wantAudio || liveAudio) && (!wantVideo || liveVideo)) {
+      return true;
+    }
+    if (wantAudio) {
+      isMutedRef.current = false;
+      setIsMuted(false);
+    }
+    if (wantVideo) {
+      isCameraOffRef.current = false;
+      setIsCameraOff(false);
+    }
+    const acquired = await requestMedia();
+    if (!acquired) return false;
+    const next = cameraStreamRef.current;
+    const hasAudio = Boolean(next?.getAudioTracks().some((t) => t.readyState === "live"));
+    const hasVideo = Boolean(next?.getVideoTracks().some((t) => t.readyState === "live"));
+    return (!wantAudio || hasAudio) && (!wantVideo || hasVideo);
   }, [requestMedia]);
 
   useEffect(() => {
@@ -218,18 +267,38 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
   }, []);
 
   const enableMicrophone = useCallback(async (): Promise<boolean> => {
-    const acquired = await requestMedia();
-    if (!acquired || !cameraStreamRef.current?.getAudioTracks().length) return false;
+    const hasLiveAudio = Boolean(
+      cameraStreamRef.current?.getAudioTracks().some((t) => t.readyState === "live")
+    );
+    if (!hasLiveAudio) {
+      const acquired = await requestMedia();
+      if (
+        !acquired ||
+        !cameraStreamRef.current?.getAudioTracks().some((t) => t.readyState === "live")
+      ) {
+        return false;
+      }
+    }
     if (isMutedRef.current) setMutedState(false);
     return true;
   }, [requestMedia, setMutedState]);
 
   const enableCamera = useCallback(async (): Promise<boolean> => {
-    const acquired = await requestMedia();
-    if (!acquired || !cameraStreamRef.current?.getVideoTracks().length) return false;
-    if (isCameraOffRef.current) toggleCamera();
+    const hasLiveVideo = Boolean(
+      cameraStreamRef.current?.getVideoTracks().some((t) => t.readyState === "live")
+    );
+    if (!hasLiveVideo) {
+      const acquired = await requestMedia();
+      if (
+        !acquired ||
+        !cameraStreamRef.current?.getVideoTracks().some((t) => t.readyState === "live")
+      ) {
+        return false;
+      }
+    }
+    if (isCameraOffRef.current) setCameraOff(false);
     return true;
-  }, [requestMedia, toggleCamera]);
+  }, [requestMedia, setCameraOff]);
 
   const selectInputDevice = useCallback(async (kind: "audio" | "video", deviceId: string): Promise<boolean> => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return false;
@@ -257,6 +326,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       currentCamera?.getTracks().filter((track) => track.kind !== kind).forEach((track) => updatedCamera.addTrack(track));
       updatedCamera.addTrack(replacement);
       cameraStreamRef.current = updatedCamera;
+      attachEndedListeners(updatedCamera);
       oldTracks.forEach((track) => track.stop());
       replacementStream.getTracks().filter((track) => track !== replacement).forEach((track) => track.stop());
 
@@ -284,7 +354,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       setPermissionError(kind === "audio" ? "Could not switch to that microphone." : "Could not switch to that camera.");
       return false;
     }
-  }, [refreshInputDevices]);
+  }, [attachEndedListeners, refreshInputDevices]);
 
   const selectAudioInput = useCallback((deviceId: string) => selectInputDevice("audio", deviceId), [selectInputDevice]);
   const selectVideoInput = useCallback((deviceId: string) => selectInputDevice("video", deviceId), [selectInputDevice]);
@@ -383,5 +453,6 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     stopScreenShare,
     stopAllTracks,
     retryMedia,
+    ensureLiveMedia,
   };
 }

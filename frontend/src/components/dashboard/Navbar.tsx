@@ -125,6 +125,7 @@ interface NavbarProps {
   onSearchChange: (query: string) => void;
   meetings?: Meeting[];
   onJoinOrStart?: (code: string) => void;
+  onLogoClick?: () => void;
   onNavigateBack?: () => void;
   onNavigateForward?: () => void;
   onHistoryClick?: () => void;
@@ -137,6 +138,7 @@ export function Navbar({
   onSearchChange,
   meetings = [],
   onJoinOrStart,
+  onLogoClick,
   onNavigateBack,
   onNavigateForward,
   onHistoryClick,
@@ -223,11 +225,16 @@ export function Navbar({
     <>
       <header className={styles.navbar}>
         <div className={styles.left}>
-          <div className={styles.brand}>
+          <button
+            type="button"
+            className={styles.brand}
+            onClick={onLogoClick ?? onNavigateBack}
+            aria-label="Go to Zoom Workplace Home"
+          >
             <span className={styles.brandWordmark}>zoom</span>
             <span className={styles.brandDivider} aria-hidden="true" />
             <span className={styles.brandWorkplace}>Workplace</span>
-          </div>
+          </button>
 
           <nav className={styles.navLinks} aria-label="Product links">
             <div className={styles.discoverWrap} ref={discoverRef}>

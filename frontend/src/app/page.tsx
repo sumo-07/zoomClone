@@ -266,6 +266,12 @@ function DashboardContent() {
         onSearchChange={setSearchQuery}
         meetings={meetings}
         onJoinOrStart={startMeetingAsHost}
+        onLogoClick={() => {
+          setActiveSection("home");
+          if (tabParam) {
+            router.replace("/");
+          }
+        }}
         onNavigateBack={() => setActiveSection("home")}
         onNavigateForward={() => setActiveSection("calendar")}
         onHistoryClick={() => {

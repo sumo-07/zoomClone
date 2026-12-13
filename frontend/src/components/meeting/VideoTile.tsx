@@ -28,6 +28,7 @@ export const VideoTile = React.memo(function VideoTile({
   onFullscreen,
 }: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const hasLiveVideoTrack = Boolean(
     stream && stream.getVideoTracks().some((t) => t.readyState === "live")
@@ -42,6 +43,13 @@ export const VideoTile = React.memo(function VideoTile({
       el.srcObject = stream;
     }
   }, [stream, showVideo]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (el && !isLocal && stream && el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+  }, [isLocal, stream]);
 
   const videoClasses = [
     styles.video,
@@ -73,7 +81,7 @@ export const VideoTile = React.memo(function VideoTile({
           ref={videoRef}
           className={videoClasses}
           autoPlay
-          muted={isLocal || participant.is_muted}
+          muted
           playsInline
         />
       ) : (
@@ -84,6 +92,15 @@ export const VideoTile = React.memo(function VideoTile({
             {getInitials(participant.name)}
           </div>
         </div>
+      )}
+
+      {!isLocal && stream && (
+        <audio
+          ref={audioRef}
+          autoPlay
+          playsInline
+          muted={participant.is_muted}
+        />
       )}
 
       {participant.is_screen_sharing && !compact && (

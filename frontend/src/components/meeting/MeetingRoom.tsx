@@ -88,6 +88,7 @@ export function MeetingRoom({
   const seenWaitingIdsRef = useRef<Set<string> | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const pipAudioRef = useRef<HTMLAudioElement | null>(null);
   const chatPopoutChannelRef = useRef<BroadcastChannel | null>(null);
   const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const reactionPositionRef = useRef(0);
@@ -567,6 +568,7 @@ export function MeetingRoom({
   };
 
   const handleMoveToWaitingRoom = async (targetId: string) => {
+    setMeetingSettings((prev) => ({ ...prev, waitingRoom: true }));
     await updateMeetingControls({
       action: "put_in_waiting_room",
       target_participant_id: targetId,
@@ -692,6 +694,7 @@ export function MeetingRoom({
     pipParticipant.id === localParticipant.id
       ? media.stream
       : (remoteStreams[pipParticipant.id] ?? null);
+  const isPipLocal = pipParticipant.id === localParticipant.id;
 
   const hasPipVideoTrack = Boolean(
     pipStream && pipStream.getVideoTracks().some((t) => t.readyState === "live")
@@ -706,6 +709,13 @@ export function MeetingRoom({
       el.srcObject = pipStream;
     }
   }, [isMinimized, pipStream, showPipVideo]);
+
+  useEffect(() => {
+    const el = pipAudioRef.current;
+    if (isMinimized && !isPipLocal && el && pipStream && el.srcObject !== pipStream) {
+      el.srcObject = pipStream;
+    }
+  }, [isMinimized, isPipLocal, pipStream]);
 
   if (terminationNotice) {
     return (
@@ -729,7 +739,6 @@ export function MeetingRoom({
   }
 
   if (isMinimized) {
-    const isPipLocal = pipParticipant.id === localParticipant.id;
     const pipVideoClass = [
       styles.pipVideo,
       isPipLocal && !pipParticipant.is_screen_sharing ? styles.pipVideoMirrored : "",
@@ -745,13 +754,22 @@ export function MeetingRoom({
             ref={pipVideoRef}
             className={pipVideoClass}
             autoPlay
-            muted={isPipLocal || pipParticipant.is_muted}
+            muted
             playsInline
           />
         ) : (
           <div className={styles.pipAvatarWrap}>
             <span className={styles.pipAvatar}>{getInitials(pipParticipant.name)}</span>
           </div>
+        )}
+
+        {!isPipLocal && pipStream && (
+          <audio
+            ref={pipAudioRef}
+            autoPlay
+            playsInline
+            muted={pipParticipant.is_muted}
+          />
         )}
 
         <button

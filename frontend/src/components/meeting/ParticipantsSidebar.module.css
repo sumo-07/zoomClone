@@ -360,6 +360,59 @@ button.statusIcon:hover {
   background-color: #36373a;
 }
 
+.renameForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.renameInput {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #484a50;
+  border-radius: 6px;
+  background-color: #141517;
+  color: #f7f9fa;
+  font-size: 13px;
+}
+
+.renameInput:focus {
+  outline: none;
+  border-color: #0e78f5;
+}
+
+.renameSaveBtn,
+.renameCancelBtn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.renameSaveBtn {
+  background-color: #0e78f5;
+  color: #ffffff;
+}
+
+.renameSaveBtn:hover {
+  background-color: #1a83ff;
+}
+
+.renameCancelBtn {
+  background-color: #2a2b2d;
+  color: #d4d6db;
+}
+
+.renameCancelBtn:hover {
+  background-color: #36373a;
+}
+
 @media (max-width: 768px) {
   .sidebar {
     position: fixed;

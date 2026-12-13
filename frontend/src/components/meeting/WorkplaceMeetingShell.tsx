@@ -52,6 +52,7 @@ export function WorkplaceMeetingShell({
           onSearchChange={setSearchQuery}
           meetings={meetings}
           onJoinOrStart={() => onNavigateTab("home")}
+          onLogoClick={() => onNavigateTab("home")}
           onNavigateBack={() => onNavigateTab("home")}
           onNavigateForward={() => onNavigateTab("calendar")}
           onHistoryClick={() => onNavigateTab("home")}
