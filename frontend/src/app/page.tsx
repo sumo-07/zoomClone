@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ActionTiles } from "@/components/dashboard/ActionTiles";
 import { CalendarView } from "@/components/dashboard/CalendarView";
@@ -33,7 +33,7 @@ import { getStoredMeetingPasscode, storeMeetingPasscode } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./page.module.css";
 
-export default function DashboardPage() {
+function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { activeSession, restoreMeeting } = useMeetingSession();
@@ -512,5 +512,13 @@ export default function DashboardPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<div className={styles.page} aria-busy="true" />}>
+      <DashboardContent />
+    </Suspense>
   );
 }
