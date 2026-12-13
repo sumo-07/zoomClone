@@ -11,14 +11,14 @@ A fullstack Zoom Web App clone featuring LiveKit Cloud SFU media routing (with n
 
 ## Overview & Tech Stack
 
-- **Frontend:** Next.js 15 (App Router, TypeScript), CSS Modules (`tokens.css`, `globals.css`, `utilities.css`, component `*.module.css` — **zero inline styles** and **zero `<style>` tags**), `livekit-client`, and a persistent `MeetingSessionProvider` supporting embedded room views and a `240×135` draggable Picture-in-Picture (PiP) overlay.
-- **Backend:** Python 3, FastAPI, Uvicorn (`--workers 1`), SQLAlchemy ORM, `livekit-api`, and FastAPI WebSockets.
-- **Database:** SQLite (`zoom.db`, auto-created and seeded on startup via `backend/app/seed_cli.py`).
+- **Frontend:** Next.js 15.5.29 (App Router, TypeScript), CSS Modules (`tokens.css`, `globals.css`, `utilities.css`, component `*.module.css` — **zero inline styles** and **zero `<style>` tags**), `livekit-client`, and a persistent `MeetingSessionProvider` supporting embedded room views, a `240×135` draggable Picture-in-Picture (PiP) overlay, active-speaker ordering, pin/fullscreen stage, pop-out chat (`/meeting-chat-popout`), browser-timezone scheduling, search overlay, and mobile portrait layout with camera switching/flipping.
+- **Backend:** Python 3.15, FastAPI, Uvicorn (`--workers 1`), SQLAlchemy ORM, `livekit-api`, and FastAPI WebSockets (`ws_manager` with per-room `rooms` and `screen_sharers` isolation).
+- **Database:** SQLite (`backend/zoom.db`, auto-created and seeded on startup via `backend/app/seed_cli.py`) tuned with `WAL` journal mode, `synchronous=NORMAL`, `busy_timeout=5000`, `cache_size=-16000`, and `temp_store=MEMORY`, plus indexed foreign/query keys (`ix_meetings_host_id`, `ix_participants_user_id`, `ix_chat_messages_meeting_created`).
 - **Real-Time Media & Signaling:**
-  - **Primary:** **LiveKit Cloud SFU** (`livekit-api` token minting + `livekit-client` room connection) when `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` are configured.
+  - **Primary:** **LiveKit Cloud SFU** (`livekit-api` token minting + `livekit-client` room connection) when `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` are configured. Camera capture/encoding runs at `960×540 @ 24 fps / 700 kbps` (`degradationPreference: "balanced"`), screen share at `1080p / contentHint="detail" / 3 Mbps / maintain-resolution`, with `adaptiveStream: false` / `dynacast: false` (since `VideoTile` binds `MediaStream` via `el.srcObject`) and serialized track operations.
   - **Fallback:** Native peer-to-peer WebRTC Mesh (`RTCPeerConnection`) with FastAPI WebSocket signaling (`offer`, `answer`, `ice-candidate`) when LiveKit env vars are absent.
-  - **Live Room Events:** Instant host controls (`force-mute`, `ask-unmute`, `removed`, `meeting-ended`), waiting room updates, chat messages, and ephemeral reactions over `WS /ws/meetings/{code}?participant_id=<id>`.
-- **Authentication & Security:** Email/password accounts (PBKDF2 password hashing, 7-day HS256 JWTs in HTTP-only cookies), shared default-user continuation (`Alex Morgan`), per-meeting signed participant tokens (`X-Participant-Token` / WebSocket subprotocol) alongside `X-Participant-Id`, and server-verified `host_token` (`host_secret`) checks that preserve host privileges on rejoin while preventing other default users from claiming host on an already-live meeting.
+  - **Live Room Events:** Instant host controls (`force-mute`, `ask-unmute`, `removed`, `meeting-ended`), waiting room updates (polled at 2500 ms for hosts / 2000 ms for guests), `screen-share` state tracking, chat messages, and ephemeral reactions over `WS /ws/meetings/{code}?participant_id=<id>`.
+- **Authentication & Security:** Email/password accounts (salted PBKDF2 password hashing, 7-day HS256 JWTs in `zoom_session` HTTP-only cookies), deterministic default-user workspace (`alex.morgan@zoom.local` / `Alex Morgan` via `get_or_create_default_host`), per-meeting signed participant tokens (`X-Participant-Token` / WebSocket subprotocol) alongside `X-Participant-Id`, and server-verified `host_token` (`host_secret`) checks that preserve host privileges on rejoin while preventing other default users from claiming host on an already-live meeting.
 
 ---
 
@@ -26,13 +26,13 @@ A fullstack Zoom Web App clone featuring LiveKit Cloud SFU media routing (with n
 
 ```mermaid
 flowchart LR
-    Browser["Browser Client"]
-    Vercel["Vercel Free - Next.js 15 Frontend"]
-    Provider["MeetingSessionProvider and 240x135 PiP"]
-    Render["Render Free - FastAPI Uvicorn --workers 1"]
-    SQLite["SQLite - zoom.db"]
-    LiveKit["LiveKit Cloud SFU"]
-    WS["WebSocket Hub - Host Controls, Chat, Fallback Signaling"]
+    Browser["Browser Client (Desktop / Mobile)"]
+    Vercel["Vercel - Next.js 15.5.29 Frontend & /api/* Rewrite"]
+    Provider["MeetingSessionProvider & 240x135 PiP"]
+    Render["Render - FastAPI Uvicorn --workers 1"]
+    SQLite["SQLite (WAL) - backend/zoom.db"]
+    LiveKit["LiveKit Cloud SFU (Primary Media)"]
+    WS["WebSocket Hub - rooms, screen_sharers, Chat, P2P Fallback"]
 
     Browser --> Vercel
     Vercel --> Provider
@@ -41,7 +41,8 @@ flowchart LR
     Render --> SQLite
     Render -- "Mint LiveKit JWT" --> LiveKit
     Provider <-- "Audio / Video / Screen Share" --> LiveKit
-    WS -- "In-Process Room State" --> Render
+    Provider <-. "P2P WebRTC Fallback (when LiveKit unset)" .-> WS
+    WS -- "In-Process Room State & 45s Auto-End" --> Render
 ```
 
 ---
@@ -77,16 +78,16 @@ erDiagram
         string meeting_code UK "10-digit code"
         string title
         text description "nullable"
-        string host_id FK
+        string host_id FK "indexed (ix_meetings_host_id)"
         string host_secret "nullable"
         string status "scheduled | live | ended"
         boolean is_instant
-        datetime scheduled_at "nullable"
+        datetime scheduled_at "nullable, indexed"
         integer duration_minutes "nullable"
         string timezone_name
         string recurrence
         integer recurrence_count
-        string series_id "nullable"
+        string series_id "nullable, indexed"
         text invitees "nullable"
         string passcode "nullable"
         boolean waiting_room
@@ -109,8 +110,8 @@ erDiagram
 
     participants {
         string id PK
-        string meeting_id FK
-        string user_id FK "nullable for guests"
+        string meeting_id FK "indexed"
+        string user_id FK "nullable, indexed (ix_participants_user_id)"
         string display_name
         string role "host | participant"
         boolean is_muted
@@ -168,15 +169,19 @@ flowchart TD
     Join --> PreJoin
 
     PreJoin --> WaitingCheck{"Waiting Room Enabled?"}
-    WaitingCheck -- "Yes for Guest" --> WaitingRoom["Waiting Room - Poll Status Until Admitted"]
-    WaitingCheck -- "No or Host" --> ActiveRoom["Embedded Meeting Room"]
+    WaitingCheck -- "Yes for Guest" --> WaitingRoom["Waiting Room - Poll Status (2000ms Guest / 2500ms Host)"]
+    WaitingCheck -- "No or Host" --> ActiveRoom["Embedded Meeting Room (LiveKit SFU / P2P Fallback)"]
     WaitingRoom -- "Host Admits" --> ActiveRoom
 
     ActiveRoom --> PiP["Minimize to 240x135 Draggable PiP Across Routes"]
     PiP --> ActiveRoom
 
-    ActiveRoom --> Features["12-Tile Gallery, Screen Share, Chat, Reactions, Host Controls"]
+    ActiveRoom --> Features["12-Tile Gallery, Active Speaker, Pin/Fullscreen, Mobile Camera Flip"]
+    ActiveRoom --> ScreenShare["Screen Share (1080p) -> Auto-Presentation & Camera Restore"]
+    ActiveRoom --> ChatReact["Group/Private Chat, Pop-out Chat, Reactions, Host Controls"]
     Features --> LeaveChoice{"Exit Path"}
+    ScreenShare --> LeaveChoice
+    ChatReact --> LeaveChoice
 
     LeaveChoice -- "Participant Leaves" --> AutoEnd["45s Grace Timer if Room Empty"]
     AutoEnd --> Ended["Meeting Ended - Recent and Expired View"]
@@ -260,9 +265,9 @@ npm run dev
 ```
 
 - App runs at `http://localhost:3000`.
-- **Typecheck & Lint:**
+- **Typecheck, Lint, Build & Style Guard:**
   ```bash
-  cd frontend && npx tsc --noEmit && npm run lint
+  cd frontend && npx tsc --noEmit && npm run lint && npm run build && ! grep -rnE 'style=|<style' src/
   ```
   *(Note: Do not run `next build` while `next dev` is running, as they share `.next/`.)*
 
