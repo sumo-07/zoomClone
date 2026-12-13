@@ -4,6 +4,11 @@ __pycache__/
 .venv/
 venv/
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+zoom.db-wal
+zoom.db-shm
 *.sqlite3
 .pytest_cache/
 .env

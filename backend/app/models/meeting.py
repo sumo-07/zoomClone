@@ -16,7 +16,7 @@ class Meeting(Base):
     meeting_code: Mapped[str] = mapped_column(String(10), unique=True, nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    host_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    host_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
     host_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="scheduled")
     is_instant: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
