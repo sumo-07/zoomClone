@@ -626,21 +626,11 @@ export function MeetingRoom({
     await refreshWaitingParticipants();
   };
 
-  const handleToggleMultiPin = async (targetId: string) => {
-    await updateMeetingControls({
-      action: "allow_multi_pin",
-      target_participant_id: targetId,
-    }).catch(() => undefined);
-  };
-
   const handleTogglePin = useCallback((participantId: string) => {
-    setPinnedIds((current) => {
-      if (current.includes(participantId)) return current.filter((id) => id !== participantId);
-      return isLocalHost || Boolean(displayParticipants.find((p) => p.id === localParticipant.id)?.allow_multi_pin)
-        ? [...current, participantId]
-        : [participantId];
-    });
-  }, [isLocalHost, displayParticipants, localParticipant.id]);
+    setPinnedIds((current) =>
+      current.includes(participantId) ? [] : [participantId]
+    );
+  }, []);
 
   const handleOpenParticipants = useCallback(() => {
     setIsParticipantsOpen(true);
@@ -1044,7 +1034,6 @@ export function MeetingRoom({
             onMoveToWaitingRoom={handleMoveToWaitingRoom}
             onMakeHost={handleMakeHost}
             onRenameParticipant={handleHostRename}
-            onToggleMultiPin={handleToggleMultiPin}
             onTogglePin={handleTogglePin}
             onOpenPrivateChat={(participantId) => {
               setChatTargetForOpen(participantId);
