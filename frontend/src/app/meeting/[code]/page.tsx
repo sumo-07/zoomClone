@@ -148,6 +148,9 @@ export default function MeetingPage() {
         is_muted: isMuted,
         is_camera_off: isCameraOff,
       });
+      if (typeof window !== "undefined" && res.host_token) {
+        sessionStorage.setItem(`zoom_host_token_${meetingCode}`, res.host_token);
+      }
       if (res.participant.is_waiting) {
         setMeeting(res.meeting);
         setWaitingState({

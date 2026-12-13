@@ -1010,7 +1010,7 @@ def test_default_user_host_assignment_and_restart_on_seeded_meeting(client: Test
     assert restarted_data["meeting"]["status"] == "live"
     restarted_host_id = restarted_data["participant_id"]
 
-    # Once the active host leaves without ending, another default user can join as host
+    # Once the active host leaves without ending, another default user without host_token cannot claim host
     left = client.post(
         f"/api/meetings/{code}/leave",
         headers={"X-Participant-Id": restarted_host_id},
@@ -1018,9 +1018,69 @@ def test_default_user_host_assignment_and_restart_on_seeded_meeting(client: Test
     )
     assert left.status_code == 200
 
-    next_host = client.post(
+    next_user = client.post(
         f"/api/meetings/{code}/join",
         json={"display_name": "Default User 3", "is_host": True},
     )
-    assert next_host.status_code == 200
-    assert next_host.json()["role"] == "host"
+    assert next_user.status_code == 200
+    assert next_user.json()["role"] == "participant"
+    assert next_user.json()["host_token"] is None
+
+
+def test_host_rejoins_live_meeting_after_leaving_while_participant_remains(client: TestClient):
+    seeded = client.get("/api/meetings").json()["upcoming"][0]
+    code = seeded["meeting_code"]
+
+    # 1. Default user #1 starts a seeded scheduled meeting -> gets role == "host" and host_token
+    first_host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host User 1", "is_host": True},
+    )
+    assert first_host.status_code == 200
+    host_data = first_host.json()
+    assert host_data["role"] == "host"
+    assert host_data["host_token"]
+    assert host_data["meeting"]["status"] == "live"
+    host_id = host_data["participant_id"]
+    host_token = host_data["host_token"]
+
+    # 2. Default user #2 joins -> gets role == "participant" and host_token is None
+    second_user = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Participant User 2", "is_host": True},
+    )
+    assert second_user.status_code == 200
+    second_data = second_user.json()
+    assert second_data["role"] == "participant"
+    assert second_data["host_token"] is None
+
+    # 3. Host #1 leaves via POST /leave while Default user #2 stays (meeting.status == "live")
+    left = client.post(
+        f"/api/meetings/{code}/leave",
+        headers={"X-Participant-Id": host_id},
+        json={"participant_id": host_id},
+    )
+    assert left.status_code == 200
+    meeting_state = client.get(f"/api/meetings/{code}")
+    assert meeting_state.status_code == 200
+    assert meeting_state.json()["meeting"]["status"] == "live"
+
+    # 4. Default user #3 trying to join with is_host=True (without host_token) while Host #1 is away gets participant
+    third_user = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Opportunist User 3", "is_host": True},
+    )
+    assert third_user.status_code == 200
+    third_data = third_user.json()
+    assert third_data["role"] == "participant"
+    assert third_data["host_token"] is None
+
+    # 5. Host #1 rejoins with host_token -> gets role == "host" again
+    rejoined_host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host User 1", "is_host": True, "host_token": host_token},
+    )
+    assert rejoined_host.status_code == 200
+    rejoined_data = rejoined_host.json()
+    assert rejoined_data["role"] == "host"
+    assert rejoined_data["host_token"] == host_token

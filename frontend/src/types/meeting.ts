@@ -132,6 +132,7 @@ export interface JoinMeetingResponse {
   meeting: Meeting;
   participant: Participant;
   participant_token: string;
+  host_token?: string | null;
   participants?: Participant[];
   livekit_url?: string | null;
   livekit_token?: string | null;

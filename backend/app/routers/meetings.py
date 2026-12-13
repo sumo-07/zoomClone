@@ -389,7 +389,19 @@ def join_meeting(
         )
         .first()
     )
-    is_host = has_valid_host_token or (payload.is_host and active_host is None)
+    has_prior_host = (
+        db.query(Participant.id)
+        .filter(
+            Participant.meeting_id == meeting.id,
+            Participant.role == "host",
+        )
+        .first()
+        is not None
+    )
+    was_already_live = meeting.status == "live" and has_prior_host
+    is_host = has_valid_host_token or (
+        payload.is_host and active_host is None and not was_already_live
+    )
     existing_participant = None
     if payload.participant_id:
         existing_participant = db.query(Participant).filter(
@@ -474,6 +486,9 @@ def join_meeting(
         meeting.status = "live"
         meeting.last_started_at = now
 
+    if is_host and not meeting.host_secret:
+        meeting.host_secret = secrets.token_urlsafe(24)
+
     if existing_participant is None:
         participant = Participant(
             meeting_id=meeting.id,
@@ -488,8 +503,13 @@ def join_meeting(
         db.commit()
     else:
         participant = existing_participant
+        needs_commit = False
         if participant.user_id is None and session_user_id:
             participant.user_id = session_user_id
+            needs_commit = True
+        if db.is_modified(meeting):
+            needs_commit = True
+        if needs_commit:
             db.commit()
     db.refresh(meeting)
     db.refresh(participant)
@@ -517,6 +537,7 @@ def join_meeting(
         participant_id=participant.id,
         participant_token=participant_token,
         role=role,
+        host_token=meeting.host_secret if role == "host" else None,
         participant=participant,
         meeting=meeting,
         participants=participants,

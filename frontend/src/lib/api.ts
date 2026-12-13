@@ -341,6 +341,7 @@ export async function joinMeeting(
     participant?: RawParticipant;
     participant_id?: string;
     participant_token?: string;
+    host_token?: string | null;
     role?: string;
     participants?: RawParticipant[];
     livekit_url?: string | null;
@@ -377,6 +378,7 @@ export async function joinMeeting(
     meeting,
     participant,
     participant_token: data.participant_token ?? "",
+    host_token: data.host_token ?? null,
     participants,
     livekit_url: data.livekit_url ?? null,
     livekit_token: data.livekit_token ?? null,

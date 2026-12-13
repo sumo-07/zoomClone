@@ -199,7 +199,8 @@ export default function DashboardPage() {
   };
 
   const startMeetingAsHost = (code: string, occurrenceAt?: string | null) => {
-    if (typeof window !== "undefined" && code) {
+    const targetMeeting = meetings.find((item) => item.code === code);
+    if (typeof window !== "undefined" && code && targetMeeting?.status !== "active") {
       sessionStorage.setItem(`zoom_host_intent_${code}`, "1");
     }
     navigateToMeeting(code, profileName, occurrenceAt);
