@@ -75,6 +75,30 @@ function buildWsUrl(meetingCode: string, participantId: string): string {
   return `${base}/ws/meetings/${encodeURIComponent(meetingCode)}?participant_id=${encodeURIComponent(participantId)}`;
 }
 
+const SCREEN_SHARE_ENCODING = {
+  maxBitrate: 2_500_000,
+  maxFramerate: 30,
+} as const;
+
+async function applyP2PVideoParameters(sender: RTCRtpSender, isScreenShare: boolean) {
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) {
+      params.encodings = [{}];
+    }
+    if (isScreenShare) {
+      params.degradationPreference = "maintain-resolution";
+      params.encodings[0].maxBitrate = SCREEN_SHARE_ENCODING.maxBitrate;
+    } else {
+      params.degradationPreference = "balanced";
+      delete params.encodings[0].maxBitrate;
+    }
+    await sender.setParameters(params);
+  } catch {
+    // Ignore unsupported sender parameter updates across browsers
+  }
+}
+
 export function useWebRTC({
   meetingCode,
   participantId,
@@ -153,18 +177,30 @@ export function useWebRTC({
       }
     }
 
-    const videoPub = Array.from(room.localParticipant.videoTrackPublications.values())[0];
+    const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
+    const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
+    const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
     if (videoTrack) {
+      const isScreenShare = videoTrack.contentHint === "detail";
+      const targetPub = isScreenShare ? screenPub : cameraPub;
       try {
-        if (videoPub?.track) {
-          if (videoPub.track.mediaStreamTrack !== videoTrack) {
-            await (videoPub.track as LocalVideoTrack).replaceTrack(videoTrack, {
+        if (targetPub?.track) {
+          if (targetPub.track.mediaStreamTrack !== videoTrack) {
+            await (targetPub.track as LocalVideoTrack).replaceTrack(videoTrack, {
               userProvidedTrack: true,
             });
           }
+        } else if (isScreenShare) {
+          await room.localParticipant.publishTrack(videoTrack, {
+            source: Track.Source.ScreenShare,
+            simulcast: false,
+            screenShareEncoding: SCREEN_SHARE_ENCODING,
+            degradationPreference: "maintain-resolution",
+          });
         } else {
           await room.localParticipant.publishTrack(videoTrack, {
             source: Track.Source.Camera,
+            degradationPreference: "maintain-framerate",
           });
         }
       } catch {
@@ -263,10 +299,20 @@ export function useWebRTC({
         const existing = senders.find((s) => s.track?.kind === track.kind);
         if (existing) {
           if (existing.track !== track) {
-            existing.replaceTrack(track).catch(() => {});
+            existing
+              .replaceTrack(track)
+              .then(() => {
+                if (track.kind === "video") {
+                  return applyP2PVideoParameters(existing, track.contentHint === "detail");
+                }
+              })
+              .catch(() => {});
           }
         } else {
-          pc.addTrack(track, localStream);
+          const sender = pc.addTrack(track, localStream);
+          if (track.kind === "video" && track.contentHint === "detail") {
+            void applyP2PVideoParameters(sender, true);
+          }
         }
       });
     });
@@ -359,7 +405,10 @@ export function useWebRTC({
       const stream = localStreamRef.current;
       if (stream) {
         stream.getTracks().forEach((track) => {
-          pc.addTrack(track, stream);
+          const sender = pc.addTrack(track, stream);
+          if (track.kind === "video" && track.contentHint === "detail") {
+            void applyP2PVideoParameters(sender, true);
+          }
         });
       }
 
@@ -434,24 +483,51 @@ export function useWebRTC({
   );
 
   const replaceVideoTrack = useCallback(async (newTrack: MediaStreamTrack | null) => {
+    const isScreenShare = newTrack?.contentHint === "detail";
     const room = roomRef.current;
     if (room && room.state === ConnectionState.Connected) {
-      const videoPub = Array.from(room.localParticipant.videoTrackPublications.values())[0];
+      const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
+      const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
+      const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
       try {
-        if (newTrack) {
-          if (videoPub?.track) {
-            if (videoPub.track.mediaStreamTrack !== newTrack) {
-              await (videoPub.track as LocalVideoTrack).replaceTrack(newTrack, {
+        if (isScreenShare && newTrack) {
+          if (screenPub?.track) {
+            if (screenPub.track.mediaStreamTrack !== newTrack) {
+              await (screenPub.track as LocalVideoTrack).replaceTrack(newTrack, {
                 userProvidedTrack: true,
               });
             }
           } else {
             await room.localParticipant.publishTrack(newTrack, {
-              source: Track.Source.Camera,
+              source: Track.Source.ScreenShare,
+              simulcast: false,
+              screenShareEncoding: SCREEN_SHARE_ENCODING,
+              degradationPreference: "maintain-resolution",
             });
           }
-        } else if (videoPub?.track) {
-          await room.localParticipant.unpublishTrack(videoPub.track, false);
+        } else {
+          if (screenPub?.track) {
+            await room.localParticipant.unpublishTrack(screenPub.track, false);
+          }
+          if (newTrack) {
+            if (cameraPub?.track) {
+              if (cameraPub.track.mediaStreamTrack !== newTrack) {
+                await (cameraPub.track as LocalVideoTrack).replaceTrack(newTrack, {
+                  userProvidedTrack: true,
+                });
+              }
+              if (cameraPub.isMuted && newTrack.enabled) {
+                await (cameraPub.track as LocalVideoTrack).unmute();
+              }
+            } else {
+              await room.localParticipant.publishTrack(newTrack, {
+                source: Track.Source.Camera,
+                degradationPreference: "maintain-framerate",
+              });
+            }
+          } else if (cameraPub?.track) {
+            await room.localParticipant.unpublishTrack(cameraPub.track, false);
+          }
         }
       } catch {
         // Ignore track replacement errors during disconnect
@@ -461,12 +537,25 @@ export function useWebRTC({
 
     const tasks: Promise<void>[] = [];
     peersRef.current.forEach((pc, peerId) => {
-      const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
+      const videoSender =
+        pc.getSenders().find((s) => s.track?.kind === "video") ??
+        pc.getTransceivers().find((t) => t.receiver.track?.kind === "video")?.sender;
       if (videoSender) {
-        tasks.push(videoSender.replaceTrack(newTrack).catch(() => {}));
+        tasks.push(
+          videoSender
+            .replaceTrack(newTrack)
+            .then(() => {
+              if (newTrack) {
+                return applyP2PVideoParameters(videoSender, isScreenShare);
+              }
+            })
+            .catch(() => {})
+        );
       } else if (newTrack && localStreamRef.current) {
-        pc.addTrack(newTrack, localStreamRef.current);
-        tasks.push(createAndSendOffer(peerId));
+        const sender = pc.addTrack(newTrack, localStreamRef.current);
+        tasks.push(
+          createAndSendOffer(peerId).then(() => applyP2PVideoParameters(sender, isScreenShare))
+        );
       }
     });
     await Promise.all(tasks);
@@ -899,6 +988,10 @@ export function useWebRTC({
         adaptiveStream: true,
         dynacast: true,
         stopLocalTrackOnUnpublish: false,
+        publishDefaults: {
+          screenShareEncoding: SCREEN_SHARE_ENCODING,
+          degradationPreference: "maintain-resolution",
+        },
       });
       roomRef.current = room;
 

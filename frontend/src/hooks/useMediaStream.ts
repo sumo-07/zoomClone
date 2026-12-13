@@ -497,7 +497,11 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
 
       try {
         const displayStream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
+          video: {
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 15, max: 30 },
+          },
           audio: false,
         });
         const screenTrack = displayStream.getVideoTracks()[0];
@@ -505,6 +509,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
           displayStream.getTracks().forEach((t) => t.stop());
           return false;
         }
+        screenTrack.contentHint = "detail";
 
         screenStreamRef.current = displayStream;
         onScreenEndedCbRef.current = onTrackReplaced;
