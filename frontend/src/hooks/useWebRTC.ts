@@ -40,6 +40,8 @@ export interface UseWebRTCOptions {
 export interface UseWebRTCReturn {
   participants: Participant[];
   remoteStreams: Record<string, MediaStream>;
+  activeSpeakerIds: string[];
+  lastSpokeAt: Record<string, number>;
   isReconnecting: boolean;
   isConnected: boolean;
   setInitialParticipants: (list: Participant[]) => void;
@@ -98,6 +100,8 @@ export function useWebRTC({
 }: UseWebRTCOptions): UseWebRTCReturn {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const [activeSpeakerIds, setActiveSpeakerIds] = useState<string[]>([]);
+  const [lastSpokeAt, setLastSpokeAt] = useState<Record<string, number>>({});
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
 
@@ -109,6 +113,10 @@ export function useWebRTC({
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const participantsRef = useRef<Participant[]>(participants);
   participantsRef.current = participants;
+  const remoteStreamsRef = useRef<Record<string, MediaStream>>(remoteStreams);
+  remoteStreamsRef.current = remoteStreams;
+  const activeSpeakerIdsRef = useRef<string[]>(activeSpeakerIds);
+  activeSpeakerIdsRef.current = activeSpeakerIds;
   const localStreamRef = useRef<MediaStream | null>(localStream);
   const isMutedRef = useRef(isMuted);
   isMutedRef.current = isMuted;
@@ -434,6 +442,42 @@ export function useWebRTC({
     await Promise.all(tasks);
   }, []);
 
+  const updateActiveSpeakers = useCallback((nextIds: string[]) => {
+    const prev = activeSpeakerIdsRef.current;
+    const sameOrder =
+      prev.length === nextIds.length &&
+      prev.every((id, idx) => id === nextIds[idx]);
+    if (sameOrder) return;
+
+    activeSpeakerIdsRef.current = nextIds;
+    setActiveSpeakerIds(nextIds);
+
+    if (nextIds.length > 0) {
+      const now = Date.now();
+      setLastSpokeAt((prevTimes) => {
+        const nextTimes = { ...prevTimes };
+        nextIds.forEach((id, idx) => {
+          nextTimes[id] = now + (nextIds.length - idx);
+        });
+        return nextTimes;
+      });
+    }
+  }, []);
+
+  const removeSpeaker = useCallback((id: string) => {
+    if (activeSpeakerIdsRef.current.includes(id)) {
+      const next = activeSpeakerIdsRef.current.filter((speakerId) => speakerId !== id);
+      activeSpeakerIdsRef.current = next;
+      setActiveSpeakerIds(next);
+    }
+    setLastSpokeAt((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }, []);
+
   const disconnect = useCallback(() => {
     intentionalCloseRef.current = true;
     if (reconnectTimerRef.current) {
@@ -459,6 +503,9 @@ export function useWebRTC({
       void room.disconnect(false);
     }
     closeAllConnections();
+    activeSpeakerIdsRef.current = [];
+    setActiveSpeakerIds([]);
+    setLastSpokeAt({});
     setIsConnected(false);
     setIsReconnecting(false);
   }, [closeAllConnections]);
@@ -616,6 +663,7 @@ export function useWebRTC({
               } else {
                 removeRemoteStream(leftId);
               }
+              removeSpeaker(leftId);
               const leaving = participantsRef.current.find((p) => p.id === leftId);
               const resolvedName =
                 typeof msg.display_name === "string" && msg.display_name.trim()
@@ -785,6 +833,12 @@ export function useWebRTC({
       room.on(RoomEvent.ParticipantDisconnected, (participant) => {
         if (disposed) return;
         removeRemoteStream(participant.identity);
+        removeSpeaker(participant.identity);
+      });
+      room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+        if (disposed) return;
+        const ids = speakers.map((s) => s.identity).filter(Boolean);
+        updateActiveSpeakers(ids);
       });
       room.on(RoomEvent.Reconnecting, () => {
         if (!disposed) setIsReconnecting(true);
@@ -795,6 +849,9 @@ export function useWebRTC({
       room.on(RoomEvent.Disconnected, () => {
         if (disposed || intentionalCloseRef.current) return;
         setRemoteStreams({});
+        activeSpeakerIdsRef.current = [];
+        setActiveSpeakerIds([]);
+        setLastSpokeAt({});
       });
 
       try {
@@ -843,13 +900,123 @@ export function useWebRTC({
     getOrCreatePeerConnection,
     rebuildRemoteStream,
     removeRemoteStream,
+    removeSpeaker,
     sendWS,
     syncLocalTracksToRoom,
+    updateActiveSpeakers,
   ]);
+
+  // Native WebRTC fallback: lightweight AudioContext + AnalyserNode speech detection
+  useEffect(() => {
+    if (!enabled || !isConnected || isLiveKitMode || typeof window === "undefined") return;
+
+    const AudioContextCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextCtor) return;
+
+    const audioCtx = new AudioContextCtor();
+    const analysers = new Map<
+      string,
+      {
+        trackId: string;
+        source: MediaStreamAudioSourceNode;
+        analyser: AnalyserNode;
+        data: Float32Array<ArrayBuffer>;
+      }
+    >();
+
+    const tick = () => {
+      const desired = new Map<string, MediaStreamTrack>();
+
+      if (participantId && localStreamRef.current && !isMutedRef.current) {
+        const localAudio = localStreamRef.current
+          .getAudioTracks()
+          .find((t) => t.readyState === "live" && t.enabled);
+        if (localAudio) {
+          desired.set(participantId, localAudio);
+        }
+      }
+
+      for (const [peerId, stream] of Object.entries(remoteStreamsRef.current)) {
+        const participant = participantsRef.current.find((p) => p.id === peerId);
+        if (participant?.is_muted) continue;
+        const remoteAudio = stream
+          .getAudioTracks()
+          .find((t) => t.readyState === "live" && t.enabled);
+        if (remoteAudio) {
+          desired.set(peerId, remoteAudio);
+        }
+      }
+
+      for (const [id, entry] of analysers.entries()) {
+        const wanted = desired.get(id);
+        if (!wanted || wanted.id !== entry.trackId) {
+          entry.source.disconnect();
+          analysers.delete(id);
+        }
+      }
+
+      for (const [id, track] of desired.entries()) {
+        if (analysers.has(id)) continue;
+        try {
+          const singleTrackStream = new MediaStream([track]);
+          const source = audioCtx.createMediaStreamSource(singleTrackStream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          analysers.set(id, {
+            trackId: track.id,
+            source,
+            analyser,
+            data: new Float32Array(analyser.fftSize),
+          });
+        } catch {
+          // Ignore tracks that cannot be attached to AudioContext
+        }
+      }
+
+      if (audioCtx.state === "suspended" && analysers.size > 0) {
+        void audioCtx.resume().catch(() => undefined);
+      }
+
+      const speaking: Array<{ id: string; rms: number }> = [];
+      for (const [id, entry] of analysers.entries()) {
+        entry.analyser.getFloatTimeDomainData(entry.data);
+        let sumSquares = 0;
+        for (let i = 0; i < entry.data.length; i += 1) {
+          const sample = entry.data[i];
+          sumSquares += sample * sample;
+        }
+        const rms = Math.sqrt(sumSquares / entry.data.length);
+        if (rms > 0.02) {
+          speaking.push({ id, rms });
+        }
+      }
+
+      speaking.sort((a, b) => b.rms - a.rms);
+      updateActiveSpeakers(speaking.map((s) => s.id));
+    };
+
+    const timer = setInterval(tick, 250);
+
+    return () => {
+      clearInterval(timer);
+      for (const entry of analysers.values()) {
+        entry.source.disconnect();
+      }
+      analysers.clear();
+      if (audioCtx.state !== "closed") {
+        void audioCtx.close().catch(() => undefined);
+      }
+    };
+  }, [enabled, isConnected, isLiveKitMode, participantId, updateActiveSpeakers]);
 
   return {
     participants,
     remoteStreams,
+    activeSpeakerIds,
+    lastSpokeAt,
     isReconnecting,
     isConnected,
     setInitialParticipants,

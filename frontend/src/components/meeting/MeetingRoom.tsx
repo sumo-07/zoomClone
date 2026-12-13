@@ -208,6 +208,8 @@ export function MeetingRoom({
   const {
     participants,
     remoteStreams,
+    activeSpeakerIds,
+    lastSpokeAt,
     isReconnecting,
     isConnected,
     setInitialParticipants,
@@ -935,6 +937,8 @@ export function MeetingRoom({
           localParticipantId={localParticipant.id}
           localStream={media.stream}
           remoteStreams={remoteStreams}
+          activeSpeakerIds={activeSpeakerIds}
+          lastSpokeAt={lastSpokeAt}
           viewMode={viewMode}
           hideSelfView={hideSelfView}
           controlsVisible={effectiveControlsVisible}
