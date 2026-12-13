@@ -205,6 +205,27 @@ export function getMeetingDate(meeting: Meeting): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+export function isMeetingExpired(meeting: Meeting, nowMs = Date.now()): boolean {
+  if (meeting.status === "active") return false;
+  if (meeting.is_instant) return meeting.status === "ended";
+  if (meeting.status === "ended" && meeting.can_restart === false) return true;
+  if (!meeting.scheduled_at) return false;
+  const recurrenceType = (meeting.recurrence_type || meeting.recurrence || "never").toLowerCase();
+  if (recurrenceType !== "never" && !meeting.id.includes(":occurrence:")) {
+    if (meeting.recurrence_end_date) {
+      const endLimit = new Date(meeting.recurrence_end_date);
+      if (!Number.isNaN(endLimit.getTime()) && endLimit.getTime() < nowMs) {
+        return true;
+      }
+    }
+    return false;
+  }
+  const startMs = new Date(meeting.scheduled_at).getTime();
+  if (Number.isNaN(startMs)) return false;
+  const endMs = startMs + (meeting.duration_minutes || 30) * 60_000;
+  return endMs < nowMs;
+}
+
 export function formatDateHeaderLabel(date: Date): string {
   const now = new Date();
   if (isSameDay(date, now)) {

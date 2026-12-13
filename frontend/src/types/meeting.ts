@@ -35,6 +35,7 @@ export interface Meeting {
   scheduled_at?: string | null;
   duration_minutes?: number;
   status: MeetingStatus;
+  is_instant?: boolean;
   created_at?: string;
   ended_at?: string | null;
   participant_count?: number;
@@ -131,6 +132,7 @@ export interface JoinMeetingResponse {
   meeting: Meeting;
   participant: Participant;
   participant_token: string;
+  host_token?: string | null;
   participants?: Participant[];
   livekit_url?: string | null;
   livekit_token?: string | null;

@@ -150,6 +150,7 @@ class JoinMeetingResponse(BaseModel):
     participant_id: str
     participant_token: str
     role: str
+    host_token: str | None = None
     participant: ParticipantOut
     meeting: MeetingOut
     participants: list[ParticipantOut]

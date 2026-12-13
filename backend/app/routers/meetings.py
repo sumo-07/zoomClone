@@ -127,6 +127,12 @@ def list_meetings(db: Session = Depends(get_db), host: User = Depends(get_curren
                     )
                 )
                 continue
+            if meeting.status == "scheduled" and meeting.ended_at is not None:
+                recent.append(
+                    MeetingOut.model_validate(meeting).model_copy(
+                        update={"status": "ended", "can_restart": meeting_service.can_restart_meeting(meeting, now)}
+                    )
+                )
             if meeting.status == "live":
                 active_start = meeting.last_started_at or meeting.scheduled_at
                 upcoming.append(
@@ -373,12 +379,29 @@ def join_meeting(
         and meeting.host_secret
         and secrets.compare_digest(payload.host_token, meeting.host_secret)
     )
-    existing_host = (
+    active_host = (
         db.query(Participant)
-        .filter(Participant.meeting_id == meeting.id, Participant.role == "host")
+        .filter(
+            Participant.meeting_id == meeting.id,
+            Participant.role == "host",
+            Participant.left_at.is_(None),
+            Participant.is_removed.is_(False),
+        )
         .first()
     )
-    is_host = has_valid_host_token or (payload.is_host and existing_host is None)
+    has_prior_host = (
+        db.query(Participant.id)
+        .filter(
+            Participant.meeting_id == meeting.id,
+            Participant.role == "host",
+        )
+        .first()
+        is not None
+    )
+    was_already_live = meeting.status == "live" and has_prior_host
+    is_host = has_valid_host_token or (
+        payload.is_host and active_host is None and not was_already_live
+    )
     existing_participant = None
     if payload.participant_id:
         existing_participant = db.query(Participant).filter(
@@ -404,7 +427,16 @@ def join_meeting(
     now = datetime.now(timezone.utc)
     if _meeting_id_is_expired(db, meeting, now):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="This meeting ID has expired")
-    if meeting.status == "ended" and not (has_valid_host_token and is_host):
+    can_restart_as_host = (
+        is_host
+        and not meeting.is_instant
+        and meeting_service.can_restart_meeting(meeting, now)
+        and (
+            has_valid_host_token
+            or meeting.host_id == meeting_service.get_or_create_default_host(db).id
+        )
+    )
+    if meeting.status == "ended" and not can_restart_as_host:
         raise HTTPException(
             status_code=status.HTTP_410_GONE, detail="Meeting not found or ended"
         )
@@ -454,6 +486,9 @@ def join_meeting(
         meeting.status = "live"
         meeting.last_started_at = now
 
+    if is_host and not meeting.host_secret:
+        meeting.host_secret = secrets.token_urlsafe(24)
+
     if existing_participant is None:
         participant = Participant(
             meeting_id=meeting.id,
@@ -468,8 +503,13 @@ def join_meeting(
         db.commit()
     else:
         participant = existing_participant
+        needs_commit = False
         if participant.user_id is None and session_user_id:
             participant.user_id = session_user_id
+            needs_commit = True
+        if db.is_modified(meeting):
+            needs_commit = True
+        if needs_commit:
             db.commit()
     db.refresh(meeting)
     db.refresh(participant)
@@ -497,6 +537,7 @@ def join_meeting(
         participant_id=participant.id,
         participant_token=participant_token,
         role=role,
+        host_token=meeting.host_secret if role == "host" else None,
         participant=participant,
         meeting=meeting,
         participants=participants,

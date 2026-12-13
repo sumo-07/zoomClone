@@ -199,7 +199,8 @@ export default function DashboardPage() {
   };
 
   const startMeetingAsHost = (code: string, occurrenceAt?: string | null) => {
-    if (typeof window !== "undefined" && code) {
+    const targetMeeting = meetings.find((item) => item.code === code);
+    if (typeof window !== "undefined" && code && targetMeeting?.status !== "active") {
       sessionStorage.setItem(`zoom_host_intent_${code}`, "1");
     }
     navigateToMeeting(code, profileName, occurrenceAt);
@@ -251,11 +252,6 @@ export default function DashboardPage() {
 
   const recentMeetings = useMemo(
     () => filteredMeetings.filter((m) => m.status === "ended"),
-    [filteredMeetings]
-  );
-
-  const calendarMeetings = useMemo(
-    () => filteredMeetings.filter((meeting) => meeting.status !== "ended"),
     [filteredMeetings]
   );
 
@@ -398,7 +394,7 @@ export default function DashboardPage() {
 
             {activeSection === "calendar" && (
               <CalendarView
-                meetings={calendarMeetings}
+                meetings={filteredMeetings}
                 profileName={profileName}
                 isLoading={isLoading}
                 onRefresh={fetchMeetings}

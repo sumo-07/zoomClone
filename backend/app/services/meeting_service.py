@@ -73,6 +73,8 @@ def can_restart_meeting(meeting: Meeting, now: datetime | None = None) -> bool:
 
 
 def has_future_occurrences(meeting: Meeting, now: datetime | None = None) -> bool:
+    if meeting.recurrence == "never":
+        return False
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
         current = current.replace(tzinfo=timezone.utc)

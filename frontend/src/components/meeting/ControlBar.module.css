@@ -4,11 +4,16 @@
   left: 0;
   right: 0;
   z-index: 40;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
   height: 52px;
   padding: 0 12px;
+  overflow: visible;
   background-color: rgba(0, 0, 0, 0.7);
   color: var(--text-on-dark);
   transform: translateY(0);
@@ -31,6 +36,15 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.leftGroup {
+  flex-shrink: 0;
+}
+
+.centerGroup {
+  position: relative;
+  min-width: 0;
 }
 
 .splitControl {
@@ -129,7 +143,9 @@
   bottom: 54px;
   left: 50%;
   z-index: 65;
-  width: 342px;
+  width: min(342px, calc(100vw - 24px));
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
   padding: 9px;
   transform: translateX(-50%);
   border: 1px solid #2e3032;
@@ -267,10 +283,74 @@
 }
 
 .moreMenu {
-  width: 228px;
+  left: auto;
+  right: 0;
+  width: min(256px, calc(100vw - 24px));
+  min-width: 0;
 }
 
-.mobileShareOnly { display: none; }
+.moreChatItem,
+.moreShareItem,
+.moreReactSection,
+.moreHostSection,
+.moreCollapsedDivider {
+  display: none;
+}
+
+.moreSectionLabel {
+  padding: 4px 10px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-on-dark-muted);
+}
+
+.moreReactionGrid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 2px 6px 4px;
+}
+
+.moreReactionBtn {
+  display: grid;
+  height: 32px;
+  place-items: center;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 17px;
+  transition: background-color var(--transition-fast);
+}
+
+.moreReactionBtn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.moreMenuBadge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e02828;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.moreMenuDanger {
+  color: #ff7777;
+}
+
+.moreMenuDanger:hover {
+  background-color: rgba(224, 40, 40, 0.18);
+}
+
+.moreDivider {
+  height: 1px;
+  margin: 4px 0;
+  background: rgba(255, 255, 255, 0.08);
+}
 
 .moreMenuItemLeft {
   display: inline-flex;
@@ -319,6 +399,7 @@
 .leaveWrap {
   position: relative;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: flex-end;
 }
@@ -362,6 +443,9 @@
   bottom: 54px;
   z-index: 60;
   min-width: 210px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
   padding: 8px;
   background-color: #1f1f1f;
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -431,12 +515,12 @@
 
 .hostPopover {
   position: absolute;
-  right: -6px;
+  right: 0;
   bottom: 54px;
   z-index: 70;
-  width: 416px;
-  max-width: calc(100vw - 20px);
-  max-height: min(82dvh, 760px);
+  width: min(416px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(calc(100dvh - 120px), 760px);
   overflow-y: auto;
   padding: 0 10px 10px;
   border: 1px solid #303236;
@@ -674,39 +758,105 @@
   background-color: rgba(255, 255, 255, 0.16);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 1100px) {
   .bar {
-    padding: 0 6px;
+    padding: 0 8px;
+    gap: 6px;
   }
-  .splitMain {
-    min-width: 52px;
-    padding: 0 4px;
+
+  .leftGroup,
+  .centerGroup {
+    gap: 3px;
   }
+
+  .splitMain,
   .splitMainParticipants,
   .splitMainShare {
-    min-width: 52px;
+    min-width: 56px;
+    padding: 0 4px;
   }
+
   .splitCaret {
-    display: none;
+    width: 16px;
   }
-  .hostToolsBtn {
-    min-width: 60px;
+
+  .chatBtn,
+  .reactBtn,
+  .moreBtn {
+    min-width: 56px;
     padding: 0 6px;
   }
+
+  .hostToolsBtn {
+    min-width: 68px;
+    padding: 0 6px;
+  }
+
   .leaveBtn,
   .leaveBtnCancel {
-    min-width: 68px;
+    min-width: 72px;
     padding: 0 12px;
-  }
-  .moreBtn {
-    min-width: 52px;
-    padding: 0 6px;
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 980px) {
+  .hostToolsWrap,
+  .reactionWrap {
+    display: none;
+  }
+
+  .moreReactSection,
+  .moreHostSection,
+  .moreCollapsedDivider {
+    display: block;
+  }
+}
+
+@media (max-width: 760px) {
+  .bar {
+    padding: 0 6px;
+    gap: 4px;
+  }
+
+  .chatBtn {
+    display: none;
+  }
+
+  .moreChatItem {
+    display: flex;
+  }
+
+  .splitMain,
+  .splitMainParticipants,
+  .splitMainShare,
+  .moreBtn {
+    min-width: 50px;
+    padding: 0 4px;
+  }
+
+  .splitCaret {
+    display: none;
+  }
+
+  .leaveBtn,
+  .leaveBtnCancel {
+    min-width: 64px;
+    padding: 0 10px;
+  }
+}
+
+@media (max-width: 520px) {
   .bar {
     padding: 0 4px;
+    gap: 2px;
+  }
+
+  .shareControl {
+    display: none;
+  }
+
+  .moreShareItem {
+    display: flex;
   }
 
   .leftGroup,
@@ -716,27 +866,15 @@
 
   .splitMain,
   .splitMainParticipants,
-  .splitMainShare {
-    min-width: 38px;
-    padding: 0 2px;
-  }
-
-  .hostToolsBtn,
-  .moreBtn,
-  .chatBtn,
-  .reactBtn {
-    min-width: 38px;
-    padding: 0 2px;
-  }
-
-  .ctrlLabel {
-    display: none;
+  .moreBtn {
+    min-width: 44px;
+    padding: 0 3px;
   }
 
   .leaveBtn,
   .leaveBtnCancel {
-    min-width: 52px;
-    padding: 0 6px;
+    min-width: 54px;
+    padding: 0 8px;
     font-size: 12px;
   }
 
@@ -760,17 +898,8 @@
     right: 8px;
     bottom: 56px;
     left: auto;
-    width: min(228px, calc(100vw - 16px));
+    width: min(256px, calc(100vw - 16px));
     min-width: 0;
-  }
-
-  .reactionPicker {
-    position: fixed;
-    right: 8px;
-    bottom: 58px;
-    left: auto;
-    width: min(342px, calc(100vw - 16px));
-    transform: none;
   }
 
   .hostPopover {
@@ -778,30 +907,25 @@
     right: 8px;
     bottom: 58px;
     width: min(416px, calc(100vw - 16px));
-    max-width: none;
+    max-width: calc(100vw - 16px);
   }
 }
 
 @media (max-width: 420px) {
-  .shareControl { display: none; }
-  .mobileShareOnly { display: flex; }
   .leftGroup,
   .centerGroup {
     gap: 1px;
   }
 
-  .splitMain,
-  .splitMainParticipants,
-  .splitMainShare,
-  .hostToolsBtn,
-  .moreBtn,
-  .chatBtn,
-  .reactBtn {
-    min-width: 34px;
+  .ctrlLabel {
+    display: none;
   }
 
-  .hostToolsBtn {
+  .splitMain,
+  .splitMainParticipants,
+  .moreBtn {
     min-width: 36px;
+    padding: 0 2px;
   }
 
   .leaveBtn,

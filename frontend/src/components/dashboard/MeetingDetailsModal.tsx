@@ -18,7 +18,7 @@ import {
   VideoOnIcon,
 } from "@/components/Icons";
 import { getMeetingPasscode } from "@/lib/api";
-import { buildInviteLink, copyInviteLink, formatMeetingCode, getInitials, getMeetingDate, getStoredMeetingPasscode, storeMeetingPasscode } from "@/lib/meeting";
+import { buildInviteLink, copyInviteLink, formatMeetingCode, getInitials, getMeetingDate, getStoredMeetingPasscode, isMeetingExpired, storeMeetingPasscode } from "@/lib/meeting";
 import type { Meeting } from "@/types/meeting";
 import styles from "./MeetingDetailsModal.module.css";
 
@@ -84,6 +84,9 @@ export function MeetingDetailsModal({ meeting, onClose, onStart, onEdit, onDelet
       });
     return () => { cancelled = true; };
   }, [meeting.code, meeting.passcode, meeting.requires_passcode]);
+
+  const isLive = meeting.status === "active";
+  const isExpired = !isLive && (isMeetingExpired(meeting) || (meeting.status === "ended" && !meeting.can_restart));
 
   const copyLink = async () => {
     setCopied(await copyInviteLink(meeting.code, invitePasscode));
@@ -179,11 +182,17 @@ export function MeetingDetailsModal({ meeting, onClose, onStart, onEdit, onDelet
           <div className={styles.row}>
             <VideoOnIcon size={18} className={styles.mutedIcon} />
             <div className={styles.actionColumn}>
-              <button type="button" className={styles.startButton} disabled={meeting.status === "ended" && !meeting.can_restart} onClick={() => onStart(
-                meeting.code,
-                meeting.recurrence !== "never" ? meeting.scheduled_at : null
-              )}>
-                <VideoOnIcon size={16} /> {meeting.status === "ended" && !meeting.can_restart ? "Expired" : "Start"}
+              <button
+                type="button"
+                className={styles.startButton}
+                disabled={isExpired}
+                title={isExpired ? "This meeting has expired" : undefined}
+                onClick={() => onStart(
+                  meeting.code,
+                  meeting.recurrence !== "never" ? meeting.scheduled_at : null
+                )}
+              >
+                <VideoOnIcon size={16} /> {isExpired ? "Expired" : isLive ? "Join" : "Start"}
               </button>
               <button type="button" className={styles.chatButton} disabled title="Meeting chat isn’t available yet">
                 <ChatIcon size={16} /> Chat

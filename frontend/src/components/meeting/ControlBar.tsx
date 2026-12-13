@@ -36,6 +36,22 @@ type PopoverKind =
   | "leave"
   | null;
 
+const PRIMARY_REACTIONS = [
+  ["👏", "Clap"],
+  ["👍", "Thumbs up"],
+  ["😂", "Laugh"],
+  ["😮", "Surprised"],
+  ["❤️", "Heart"],
+  ["🎉", "Celebrate"],
+] as const;
+
+const QUICK_REACTIONS = [
+  ["✅", "Agree"],
+  ["❌", "Disagree"],
+  ["⏪", "Slow down"],
+  ["⏩", "Speed up"],
+] as const;
+
 interface ControlBarProps {
   meetingCode: string;
   isMuted: boolean;
@@ -414,17 +430,12 @@ export function ControlBar({
           {openPopover === "reaction" && (
             <div className={styles.reactionPicker} role="dialog" aria-label="Meeting reactions">
               <div className={styles.reactionRow} aria-label="Reactions">
-                {[
-                  ["👏", "Clap"], ["👍", "Thumbs up"], ["😂", "Laugh"],
-                  ["😮", "Surprised"], ["❤️", "Heart"], ["🎉", "Celebrate"],
-                ].map(([emoji, label]) => (
+                {PRIMARY_REACTIONS.map(([emoji, label]) => (
                   <button type="button" key={emoji} onClick={() => { onSendReaction(emoji); setOpenPopover(null); }} aria-label={label} title={label}>{emoji}</button>
                 ))}
               </div>
               <div className={styles.quickReactionRow} aria-label="Quick reactions">
-                {[
-                  ["✅", "Agree"], ["❌", "Disagree"], ["⏪", "Slow down"], ["⏩", "Speed up"],
-                ].map(([emoji, label]) => (
+                {QUICK_REACTIONS.map(([emoji, label]) => (
                   <button type="button" key={emoji} onClick={() => { onSendReaction(emoji); setOpenPopover(null); }} aria-label={label} title={label}>{emoji}</button>
                 ))}
               </div>
@@ -494,43 +505,43 @@ export function ControlBar({
               <HostToolsIcon size={20} />
               <span className={styles.ctrlLabel}>Host tools</span>
             </button>
+          </div>
+        )}
 
-            {openPopover === "host" && (
-              <div className={styles.hostPopover} role="dialog" aria-label="Host tools">
-                <div className={styles.hostPopoverHeader}>
-                  <strong>Host tools</strong>
-                  <button type="button" onClick={() => setOpenPopover(null)} aria-label="Close host tools"><CloseIcon size={17} /></button>
-                </div>
-                <div className={styles.hostSectionTitle}>Meeting controls</div>
-                <button type="button" className={styles.hostSettingRow} role="switch" aria-checked={isWaitingRoomEnabled} onClick={() => onChangeMeetingSetting("set_waiting_room", !isWaitingRoomEnabled)}>
-                  <span>Waiting room</span><span className={`${styles.switchTrack} ${isWaitingRoomEnabled ? styles.switchOn : ""}`} aria-hidden="true"><span /></span>
-                </button>
-                <button type="button" className={styles.hostSettingRow} role="switch" aria-checked={isMeetingLocked} onClick={() => onChangeMeetingSetting("set_meeting_lock", !isMeetingLocked)}>
-                  <span>Lock meeting</span><span className={`${styles.switchTrack} ${isMeetingLocked ? styles.switchOn : ""}`} aria-hidden="true"><span /></span>
-                </button>
-                <div className={styles.hostSectionDivider} />
-                <div className={styles.permissionsHeading}>
-                  <span className={styles.hostSectionTitle}>Participant permissions</span>
-                  <button type="button" className={styles.turnAllOff} onClick={onTurnAllParticipantPermissionsOff}>Turn all off</button>
-                </div>
-                {([
-                  ["unmute_self", "Unmute self"],
-                  ["start_video", "Start video"],
-                  ["chat", "Chat"],
-                  ["rename_self", "Rename self"],
-                ] as const).map(([key, label]) => (
-                  <button type="button" className={styles.permissionRow} role="switch" aria-checked={participantPermissions[key]} key={key} onClick={() => onChangeMeetingSetting("set_participant_permission", !participantPermissions[key], key)}>
-                    <span className={styles.permissionIcon} aria-hidden="true">{key === "unmute_self" ? "♩" : key === "start_video" ? "▣" : key === "chat" ? "▱" : "♙"}</span>
-                    <span className={styles.permissionLabel}>{label}</span>
-                    <span className={`${styles.switchTrack} ${participantPermissions[key] ? styles.switchOn : ""}`} aria-hidden="true"><span /></span>
-                  </button>
-                ))}
-                <div className={styles.hostSectionDivider} />
-                <button type="button" className={styles.hostAction} onClick={onMuteAll}>Mute all participants</button>
-                <button type="button" className={styles.hostAction} onClick={onToggleParticipants}>{isParticipantsOpen ? "Hide participants" : "Manage participants"}</button>
-                <button type="button" className={styles.hostEndAction} onClick={onEndMeetingForAll}>End meeting for all</button>
-              </div>
-            )}
+        {isHost && openPopover === "host" && (
+          <div className={styles.hostPopover} role="dialog" aria-label="Host tools">
+            <div className={styles.hostPopoverHeader}>
+              <strong>Host tools</strong>
+              <button type="button" onClick={() => setOpenPopover(null)} aria-label="Close host tools"><CloseIcon size={17} /></button>
+            </div>
+            <div className={styles.hostSectionTitle}>Meeting controls</div>
+            <button type="button" className={styles.hostSettingRow} role="switch" aria-checked={isWaitingRoomEnabled} onClick={() => onChangeMeetingSetting("set_waiting_room", !isWaitingRoomEnabled)}>
+              <span>Waiting room</span><span className={`${styles.switchTrack} ${isWaitingRoomEnabled ? styles.switchOn : ""}`} aria-hidden="true"><span /></span>
+            </button>
+            <button type="button" className={styles.hostSettingRow} role="switch" aria-checked={isMeetingLocked} onClick={() => onChangeMeetingSetting("set_meeting_lock", !isMeetingLocked)}>
+              <span>Lock meeting</span><span className={`${styles.switchTrack} ${isMeetingLocked ? styles.switchOn : ""}`} aria-hidden="true"><span /></span>
+            </button>
+            <div className={styles.hostSectionDivider} />
+            <div className={styles.permissionsHeading}>
+              <span className={styles.hostSectionTitle}>Participant permissions</span>
+              <button type="button" className={styles.turnAllOff} onClick={onTurnAllParticipantPermissionsOff}>Turn all off</button>
+            </div>
+            {([
+              ["unmute_self", "Unmute self"],
+              ["start_video", "Start video"],
+              ["chat", "Chat"],
+              ["rename_self", "Rename self"],
+            ] as const).map(([key, label]) => (
+              <button type="button" className={styles.permissionRow} role="switch" aria-checked={participantPermissions[key]} key={key} onClick={() => onChangeMeetingSetting("set_participant_permission", !participantPermissions[key], key)}>
+                <span className={styles.permissionIcon} aria-hidden="true">{key === "unmute_self" ? "♩" : key === "start_video" ? "▣" : key === "chat" ? "▱" : "♙"}</span>
+                <span className={styles.permissionLabel}>{label}</span>
+                <span className={`${styles.switchTrack} ${participantPermissions[key] ? styles.switchOn : ""}`} aria-hidden="true"><span /></span>
+              </button>
+            ))}
+            <div className={styles.hostSectionDivider} />
+            <button type="button" className={styles.hostAction} onClick={onMuteAll}>Mute all participants</button>
+            <button type="button" className={styles.hostAction} onClick={onToggleParticipants}>{isParticipantsOpen ? "Hide participants" : "Manage participants"}</button>
+            <button type="button" className={styles.hostEndAction} onClick={onEndMeetingForAll}>End meeting for all</button>
           </div>
         )}
 
@@ -553,14 +564,104 @@ export function ControlBar({
               <button
                 type="button"
                 role="menuitem"
-                className={`${styles.popoverItem} ${styles.mobileShareOnly}`}
+                className={`${styles.popoverItem} ${styles.moreChatItem}`}
+                onClick={() => {
+                  onToggleChat();
+                  setOpenPopover(null);
+                }}
+              >
+                <span className={styles.moreMenuItemLeft}>
+                  <ChatIcon size={14} />
+                  <span>{isChatOpen ? "Close Chat" : "Chat"}</span>
+                </span>
+                {chatUnreadCount > 0 && !isChatOpen && (
+                  <span className={styles.moreMenuBadge}>
+                    {chatUnreadCount > 99 ? "99+" : chatUnreadCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                className={`${styles.popoverItem} ${styles.moreShareItem}`}
                 onClick={() => {
                   onToggleScreenShare();
                   setOpenPopover(null);
                 }}
               >
-                <span className={styles.moreMenuItemLeft}><ShareScreenIcon size={14} /><span>{isScreenSharing ? "Stop Share" : "Share Screen"}</span></span>
+                <span className={styles.moreMenuItemLeft}>
+                  <ShareScreenIcon size={14} />
+                  <span>{isScreenSharing ? "Stop Share" : "Share Screen"}</span>
+                </span>
               </button>
+
+              <div className={styles.moreReactSection} aria-label="Reactions">
+                <div className={styles.moreSectionLabel}>Reactions</div>
+                <div className={styles.moreReactionGrid}>
+                  {[...PRIMARY_REACTIONS, ...QUICK_REACTIONS].map(([emoji, label]) => (
+                    <button
+                      type="button"
+                      key={emoji}
+                      className={styles.moreReactionBtn}
+                      onClick={() => {
+                        onSendReaction(emoji);
+                        setOpenPopover(null);
+                      }}
+                      aria-label={label}
+                      title={label}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {isHost && (
+                <div className={styles.moreHostSection}>
+                  <div className={styles.moreSectionLabel}>Host tools</div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.popoverItem}
+                    onClick={() => setOpenPopover("host")}
+                  >
+                    <span className={styles.moreMenuItemLeft}>
+                      <HostToolsIcon size={14} />
+                      <span>Host Controls &amp; Permissions</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.popoverItem}
+                    onClick={() => {
+                      onMuteAll();
+                      setOpenPopover(null);
+                    }}
+                  >
+                    <span className={styles.moreMenuItemLeft}>
+                      <MicOffIcon size={14} />
+                      <span>Mute All Participants</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`${styles.popoverItem} ${styles.moreMenuDanger}`}
+                    onClick={() => {
+                      onEndMeetingForAll();
+                      setOpenPopover(null);
+                    }}
+                  >
+                    <span className={styles.moreMenuItemLeft}>
+                      <span>End Meeting for All</span>
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              <div className={`${styles.moreDivider} ${styles.moreCollapsedDivider}`} />
 
               <button
                 type="button"
