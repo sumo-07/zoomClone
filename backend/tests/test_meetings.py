@@ -1084,3 +1084,52 @@ def test_host_rejoins_live_meeting_after_leaving_while_participant_remains(clien
     rejoined_data = rejoined_host.json()
     assert rejoined_data["role"] == "host"
     assert rejoined_data["host_token"] == host_token
+
+
+def test_put_in_waiting_room_enables_waiting_room_and_broadcasts_settings(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    created = client.post(
+        "/api/meetings",
+        json={"title": "Auto Waiting Room", "is_instant": True, "waiting_room": False},
+    ).json()
+    code = created["meeting_code"]
+    assert created["waiting_room"] is False
+
+    host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host", "host_token": created["host_token"]},
+    ).json()
+    guest = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Guest"},
+    ).json()
+
+    broadcasts: list[tuple[str, dict, str | None]] = []
+    original_broadcast = ws_manager.broadcast
+
+    async def spy_broadcast(room_code: str, message: dict, exclude_id: str | None = None):
+        broadcasts.append((room_code, message, exclude_id))
+        await original_broadcast(room_code, message, exclude_id=exclude_id)
+
+    monkeypatch.setattr(ws_manager, "broadcast", spy_broadcast)
+
+    moved = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host["participant_id"]},
+        json={"action": "put_in_waiting_room", "target_participant_id": guest["participant_id"]},
+    )
+    assert moved.status_code == 200
+    assert moved.json() == {"status": "waiting", "participant_id": guest["participant_id"]}
+
+    meeting_state = client.get(f"/api/meetings/{code}")
+    assert meeting_state.status_code == 200
+    assert meeting_state.json()["meeting"]["waiting_room"] is True
+
+    settings_updates = [
+        msg
+        for room_code, msg, _ in broadcasts
+        if room_code == code and msg.get("type") == "meeting-settings-updated"
+    ]
+    assert len(settings_updates) == 1
+    assert settings_updates[0]["waiting_room"] is True

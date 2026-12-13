@@ -804,7 +804,15 @@ async def update_controls(
             return {"status": "host_changed", "participant": _participant_payload(target)}
 
         target.is_waiting = True
+        waiting_room_enabled = False
+        if not meeting.waiting_room:
+            meeting.waiting_room = True
+            waiting_room_enabled = True
         db.commit()
+        if waiting_room_enabled:
+            await ws_manager.broadcast(
+                code, {"type": "meeting-settings-updated", **_meeting_settings_payload(meeting)}
+            )
         await ws_manager.send_to_peer(code, target.id, {"type": "moved-to-waiting-room"})
         await ws_manager.broadcast(code, {"type": "peer-left", "participant_id": target.id}, exclude_id=target.id)
         return {"status": "waiting", "participant_id": target.id}
