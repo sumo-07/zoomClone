@@ -1088,6 +1088,8 @@ export function MeetingRoom({
         }}
         onSelectAudioInput={(deviceId) => { void media.selectAudioInput(deviceId); }}
         onSelectVideoInput={(deviceId) => { void media.selectVideoInput(deviceId); }}
+        onFlipCamera={() => { void media.flipCamera(); }}
+        onOpenDeviceMenu={() => { void media.refreshInputDevices(); }}
         onChangeMeetingSetting={(action, enabled, permissionKey) => { void handleMeetingSettingChange(action, enabled, permissionKey); }}
         onTurnAllParticipantPermissionsOff={() => { void handleTurnAllParticipantPermissionsOff(); }}
         onToggleScreenShare={handleToggleScreenShare}

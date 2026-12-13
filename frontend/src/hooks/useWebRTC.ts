@@ -250,7 +250,9 @@ export function useWebRTC({
       localStream.getTracks().forEach((track) => {
         const existing = senders.find((s) => s.track?.kind === track.kind);
         if (existing) {
-          existing.replaceTrack(track).catch(() => {});
+          if (existing.track !== track) {
+            existing.replaceTrack(track).catch(() => {});
+          }
         } else {
           pc.addTrack(track, localStream);
         }
