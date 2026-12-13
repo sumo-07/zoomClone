@@ -830,15 +830,21 @@ async def update_controls(
         for p in active_others:
             p.is_muted = True
         db.commit()
-        for p in active_others:
-            db.refresh(p)
+        refreshed_others = (
+            db.query(Participant)
+            .filter(Participant.id.in_([p.id for p in active_others]))
+            .all()
+            if active_others
+            else []
+        )
+        for p in refreshed_others:
             await ws_manager.send_to_peer(
                 code, p.id, {"type": "force-mute", "participant_id": p.id}
             )
             await ws_manager.broadcast(
                 code, {"type": "participant-updated", "participant": _participant_payload(p)}
             )
-        return {"status": "ok", "muted_count": len(active_others)}
+        return {"status": "ok", "muted_count": len(refreshed_others)}
 
     if action == "remove":
         if not target_id:

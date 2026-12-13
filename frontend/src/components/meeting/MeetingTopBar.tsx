@@ -30,6 +30,24 @@ interface MeetingTopBarProps {
   onPopoverOpenChange?: (open: boolean) => void;
 }
 
+function MeetingDurationTimer() {
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const mins = String(Math.floor(elapsedSec / 60)).padStart(2, "0");
+  const secs = String(elapsedSec % 60).padStart(2, "0");
+
+  return (
+    <span className={styles.durationText} aria-label="Meeting duration">
+      {mins}:{secs}
+    </span>
+  );
+}
+
 export function MeetingTopBar({
   title,
   meetingCode,
@@ -46,16 +64,10 @@ export function MeetingTopBar({
   const [shieldOpen, setShieldOpen] = useState(false);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const leftRef = useRef<HTMLDivElement | null>(null);
   const shieldWrapRef = useRef<HTMLDivElement | null>(null);
   const viewWrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const timer = setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     const handleFsChange = () => {
@@ -117,9 +129,6 @@ export function MeetingTopBar({
       // Ignore fullscreen permission errors
     }
   };
-
-  const mins = String(Math.floor(elapsedSec / 60)).padStart(2, "0");
-  const secs = String(elapsedSec % 60).padStart(2, "0");
 
   return (
     <header
@@ -183,9 +192,7 @@ export function MeetingTopBar({
       </div>
 
       <div className={styles.right}>
-        <span className={styles.durationText} aria-label="Meeting duration">
-          {mins}:{secs}
-        </span>
+        <MeetingDurationTimer />
 
         <div className={styles.shieldWrap} ref={shieldWrapRef}>
           <button

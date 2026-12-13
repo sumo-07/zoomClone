@@ -252,7 +252,7 @@ export const VideoGrid = React.memo(function VideoGrid({
               stream={stream}
               isLocal={isLocal}
               isActiveSpeaker={activeSpeakerIds.includes(p.id)}
-              onPin={() => onTogglePin(p.id)}
+              onPin={onTogglePin}
               isPinned={pinnedIds.includes(p.id)}
             />
           );

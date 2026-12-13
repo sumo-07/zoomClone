@@ -60,7 +60,7 @@ export function PreJoinScreen({
 
   useEffect(() => {
     const el = videoRef.current;
-    if (el && stream) {
+    if (el && stream && el.srcObject !== stream) {
       el.srcObject = stream;
     }
   }, [stream, isCameraOff]);
