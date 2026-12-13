@@ -47,9 +47,9 @@ const AUDIO_CONSTRAINTS: MediaTrackConstraints = {
 };
 
 const CAMERA_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
-  width: { ideal: 1280 },
-  height: { ideal: 720 },
-  frameRate: { ideal: 30 },
+  width: { ideal: 960 },
+  height: { ideal: 540 },
+  frameRate: { ideal: 24 },
 };
 
 export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStreamReturn {
