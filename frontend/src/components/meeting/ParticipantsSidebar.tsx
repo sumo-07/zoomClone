@@ -35,7 +35,6 @@ interface ParticipantsSidebarProps {
   onMoveToWaitingRoom: (participantId: string) => void;
   onMakeHost: (participantId: string) => void;
   onRenameParticipant: (participantId: string, name: string) => void;
-  onToggleMultiPin: (participantId: string) => void;
   onTogglePin: (participantId: string) => void;
   onOpenPrivateChat: (participantId: string) => void;
   onMuteAll: () => void;
@@ -70,7 +69,6 @@ export function ParticipantsSidebar({
   onMoveToWaitingRoom,
   onMakeHost,
   onRenameParticipant,
-  onToggleMultiPin,
   onTogglePin,
   onOpenPrivateChat,
   onMuteAll,
@@ -403,11 +401,6 @@ export function ParticipantsSidebar({
                         }}>Make Host</button>}
                         {isLocalHost && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => startRename(p)}>Rename</button>}
                         {isLocalHost && <>
-                          <div className={styles.menuDivider} />
-                          <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
-                            setOpenMenuId(null);
-                            onToggleMultiPin(p.id);
-                          }}>{p.allow_multi_pin ? "Disallow Multi-pin" : "Allow to Multi-pin"}</button>
                           <div className={styles.menuDivider} />
                           <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
                             setOpenMenuId(null);
