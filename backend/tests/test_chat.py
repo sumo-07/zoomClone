@@ -426,4 +426,4 @@ def test_message_rate_limit_and_signed_in_host_history_after_meeting(client):
     history_url = f"/api/meetings/{meeting['meeting_code']}/chat"
     assert client.get(history_url).status_code == 200
     client.post("/api/auth/logout")
-    assert client.get(history_url).status_code == 403
+    assert client.get(history_url).status_code == 401

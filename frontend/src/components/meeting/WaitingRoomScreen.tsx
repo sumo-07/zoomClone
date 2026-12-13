@@ -56,7 +56,10 @@ export function WaitingRoomScreen({
     : "We’ve let the host know you’re here.";
 
   useEffect(() => {
-    if (videoRef.current) videoRef.current.srcObject = stream;
+    const el = videoRef.current;
+    if (el && el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
   }, [stream, isCameraOff]);
 
   return (

@@ -191,7 +191,8 @@ export type WSMessageType =
   | "chat-error"
   | "chat-settings-updated"
   | "meeting-settings-updated"
-  | "reaction";
+  | "reaction"
+  | "screen-share";
 
 export interface WSMessage {
   type: WSMessageType;
@@ -200,6 +201,7 @@ export interface WSMessage {
   to?: string;
   target_id?: string;
   participant_id?: string;
+  display_name?: string;
   participant?: Participant | Record<string, unknown>;
   peers?: Array<string | Participant | Record<string, unknown>>;
   sdp?: RTCSessionDescriptionInit;
@@ -224,4 +226,6 @@ export interface WSMessage {
   participants_can_start_video?: boolean;
   participants_can_chat?: boolean;
   participants_can_rename_self?: boolean;
+  is_screen_sharing?: boolean;
+  screen_sharers?: string[];
 }

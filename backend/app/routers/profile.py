@@ -3,7 +3,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.auth import get_current_user
+from app.core.auth import require_current_user
 from app.models.user import User
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
@@ -29,12 +29,12 @@ class ProfileOut(BaseModel):
 
 
 @router.get("", response_model=ProfileOut)
-def get_profile(user: User = Depends(get_current_user)) -> User:
+def get_profile(user: User = Depends(require_current_user)) -> User:
     return user
 
 
 @router.put("", response_model=ProfileOut)
-def update_profile(payload: ProfileUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> User:
+def update_profile(payload: ProfileUpdate, db: Session = Depends(get_db), user: User = Depends(require_current_user)) -> User:
     host = user
     host.name = payload.name
     try:

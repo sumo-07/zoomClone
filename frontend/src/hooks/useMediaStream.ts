@@ -29,12 +29,28 @@ export interface UseMediaStreamReturn {
   enableCamera: () => Promise<boolean>;
   selectAudioInput: (deviceId: string) => Promise<boolean>;
   selectVideoInput: (deviceId: string) => Promise<boolean>;
+  selectVideoDevice: (deviceId: string) => Promise<boolean>;
+  flipCamera: () => Promise<boolean>;
+  refreshInputDevices: () => Promise<void>;
   setMutedState: (muted: boolean) => void;
   startScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => Promise<boolean>;
   stopScreenShare: (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => void;
   stopAllTracks: () => void;
   retryMedia: () => Promise<boolean>;
+  ensureLiveMedia: (wantAudio: boolean, wantVideo: boolean) => Promise<boolean>;
 }
+
+const AUDIO_CONSTRAINTS: MediaTrackConstraints = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+};
+
+const CAMERA_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
+  width: { ideal: 1280 },
+  height: { ideal: 720 },
+  frameRate: { ideal: 30, max: 30 },
+};
 
 export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStreamReturn {
   const {
@@ -60,6 +76,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
   const screenStreamRef = useRef<MediaStream | null>(null);
   const isMutedRef = useRef(initialMuted);
   const isCameraOffRef = useRef(initialCameraOff);
+  const facingModeRef = useRef<"user" | "environment">("user");
   const onScreenEndedCbRef = useRef<((track: MediaStreamTrack | null) => void) | undefined>(undefined);
 
   const refreshInputDevices = useCallback(async () => {
@@ -73,6 +90,26 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     }
   }, []);
 
+  const syncTrackPresence = useCallback((media: MediaStream | null) => {
+    const liveAudio = Boolean(media?.getAudioTracks().some((t) => t.readyState === "live"));
+    const liveVideo = Boolean(media?.getVideoTracks().some((t) => t.readyState === "live"));
+    setHasAudioTrack(liveAudio);
+    setHasVideoTrack(liveVideo);
+    if (!liveVideo) {
+      isCameraOffRef.current = true;
+      setIsCameraOff(true);
+    }
+  }, []);
+
+  const attachEndedListeners = useCallback((media: MediaStream) => {
+    const handleEnded = () => {
+      syncTrackPresence(cameraStreamRef.current);
+    };
+    media.getTracks().forEach((track) => {
+      track.addEventListener("ended", handleEnded, { once: true });
+    });
+  }, [syncTrackPresence]);
+
   const stopAllTracks = useCallback(() => {
     cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
     screenStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -80,6 +117,8 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     screenStreamRef.current = null;
     setStream(null);
     setIsScreenSharing(false);
+    setHasAudioTrack(false);
+    setHasVideoTrack(false);
   }, []);
 
   const requestMedia = useCallback(async (isCancelled?: () => boolean): Promise<boolean> => {
@@ -98,12 +137,31 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       let media: MediaStream;
       try {
         media = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+          audio: AUDIO_CONSTRAINTS,
+          video: { ...CAMERA_VIDEO_CONSTRAINTS, facingMode: "user" },
         });
-      } catch {
-        // Fallback to audio-only if camera is unavailable or denied
-        media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } catch (primaryErr) {
+        const primaryName = primaryErr instanceof DOMException ? primaryErr.name : "";
+        if (primaryName === "NotAllowedError" || primaryName === "PermissionDeniedError") {
+          throw primaryErr;
+        }
+        try {
+          // Fallback to relaxed camera constraints before dropping video
+          media = await navigator.mediaDevices.getUserMedia({
+            audio: AUDIO_CONSTRAINTS,
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+          });
+        } catch {
+          try {
+            // Fallback to audio-only if camera is unavailable or denied
+            media = await navigator.mediaDevices.getUserMedia({
+              audio: AUDIO_CONSTRAINTS,
+              video: false,
+            });
+          } catch {
+            media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          }
+        }
       }
 
       if (isCancelled?.()) {
@@ -121,14 +179,22 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
       });
       videoTracks.forEach((t) => {
         t.enabled = !isCameraOffRef.current;
+        t.contentHint = "motion";
       });
 
       cameraStreamRef.current = media;
-      setHasAudioTrack(audioTracks.length > 0);
-      setHasVideoTrack(videoTracks.length > 0);
+      attachEndedListeners(media);
+      const liveAudioTracks = audioTracks.filter((t) => t.readyState === "live");
+      const liveVideoTracks = videoTracks.filter((t) => t.readyState === "live");
+      setHasAudioTrack(liveAudioTracks.length > 0);
+      setHasVideoTrack(liveVideoTracks.length > 0);
       setSelectedAudioDeviceId(audioTracks[0]?.getSettings().deviceId ?? "");
       setSelectedVideoDeviceId(videoTracks[0]?.getSettings().deviceId ?? "");
-      if (videoTracks.length === 0) {
+      const initialFacing = videoTracks[0]?.getSettings().facingMode;
+      if (initialFacing === "user" || initialFacing === "environment") {
+        facingModeRef.current = initialFacing;
+      }
+      if (liveVideoTracks.length === 0) {
         isCameraOffRef.current = true;
         setIsCameraOff(true);
       }
@@ -154,10 +220,33 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
         setIsLoading(false);
       }
     }
-  }, [refreshInputDevices]);
+  }, [attachEndedListeners, refreshInputDevices]);
 
   const retryMedia = useCallback(async (): Promise<boolean> => {
     return requestMedia();
+  }, [requestMedia]);
+
+  const ensureLiveMedia = useCallback(async (wantAudio: boolean, wantVideo: boolean): Promise<boolean> => {
+    const current = cameraStreamRef.current;
+    const liveAudio = Boolean(current?.getAudioTracks().some((t) => t.readyState === "live"));
+    const liveVideo = Boolean(current?.getVideoTracks().some((t) => t.readyState === "live"));
+    if ((!wantAudio || liveAudio) && (!wantVideo || liveVideo)) {
+      return true;
+    }
+    if (wantAudio) {
+      isMutedRef.current = false;
+      setIsMuted(false);
+    }
+    if (wantVideo) {
+      isCameraOffRef.current = false;
+      setIsCameraOff(false);
+    }
+    const acquired = await requestMedia();
+    if (!acquired) return false;
+    const next = cameraStreamRef.current;
+    const hasAudio = Boolean(next?.getAudioTracks().some((t) => t.readyState === "live"));
+    const hasVideo = Boolean(next?.getVideoTracks().some((t) => t.readyState === "live"));
+    return (!wantAudio || hasAudio) && (!wantVideo || hasVideo);
   }, [requestMedia]);
 
   useEffect(() => {
@@ -218,30 +307,141 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
   }, []);
 
   const enableMicrophone = useCallback(async (): Promise<boolean> => {
-    const acquired = await requestMedia();
-    if (!acquired || !cameraStreamRef.current?.getAudioTracks().length) return false;
+    const hasLiveAudio = Boolean(
+      cameraStreamRef.current?.getAudioTracks().some((t) => t.readyState === "live")
+    );
+    if (!hasLiveAudio) {
+      const acquired = await requestMedia();
+      if (
+        !acquired ||
+        !cameraStreamRef.current?.getAudioTracks().some((t) => t.readyState === "live")
+      ) {
+        return false;
+      }
+    }
     if (isMutedRef.current) setMutedState(false);
     return true;
   }, [requestMedia, setMutedState]);
 
   const enableCamera = useCallback(async (): Promise<boolean> => {
-    const acquired = await requestMedia();
-    if (!acquired || !cameraStreamRef.current?.getVideoTracks().length) return false;
-    if (isCameraOffRef.current) toggleCamera();
+    const hasLiveVideo = Boolean(
+      cameraStreamRef.current?.getVideoTracks().some((t) => t.readyState === "live")
+    );
+    if (!hasLiveVideo) {
+      const acquired = await requestMedia();
+      if (
+        !acquired ||
+        !cameraStreamRef.current?.getVideoTracks().some((t) => t.readyState === "live")
+      ) {
+        return false;
+      }
+    }
+    if (isCameraOffRef.current) setCameraOff(false);
     return true;
-  }, [requestMedia, toggleCamera]);
+  }, [requestMedia, setCameraOff]);
+
+  const applyReplacementTrack = useCallback((
+    kind: "audio" | "video",
+    replacement: MediaStreamTrack,
+    replacementStream: MediaStream,
+    fallbackDeviceId = ""
+  ) => {
+    replacement.enabled = kind === "audio" ? !isMutedRef.current : !isCameraOffRef.current;
+    if (kind === "video") {
+      replacement.contentHint = "motion";
+    }
+    const currentCamera = cameraStreamRef.current;
+    const oldTracks = currentCamera?.getTracks().filter((track) => track.kind === kind) ?? [];
+    const updatedCamera = new MediaStream();
+    currentCamera?.getTracks().filter((track) => track.kind !== kind).forEach((track) => updatedCamera.addTrack(track));
+    updatedCamera.addTrack(replacement);
+    cameraStreamRef.current = updatedCamera;
+    attachEndedListeners(updatedCamera);
+    oldTracks.forEach((track) => track.stop());
+    replacementStream.getTracks().filter((track) => track !== replacement).forEach((track) => track.stop());
+
+    if (screenStreamRef.current) {
+      const combined = new MediaStream();
+      updatedCamera.getAudioTracks().forEach((track) => combined.addTrack(track));
+      screenStreamRef.current.getVideoTracks().forEach((track) => combined.addTrack(track));
+      setStream(combined);
+    } else {
+      setStream(updatedCamera);
+    }
+
+    if (kind === "audio") {
+      setHasAudioTrack(true);
+      setSelectedAudioDeviceId(replacement.getSettings().deviceId ?? fallbackDeviceId);
+    } else {
+      setHasVideoTrack(true);
+      const settings = replacement.getSettings();
+      setSelectedVideoDeviceId(settings.deviceId ?? fallbackDeviceId);
+      if (settings.facingMode === "user" || settings.facingMode === "environment") {
+        facingModeRef.current = settings.facingMode;
+      }
+    }
+    setPermissionError(null);
+    void refreshInputDevices();
+  }, [attachEndedListeners, refreshInputDevices]);
+
+  const acquireVideoStreamWithFallback = useCallback(async (
+    primaryConstraints: MediaTrackConstraints | boolean,
+    fallbackConstraints?: MediaTrackConstraints | boolean
+  ): Promise<MediaStream> => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: false, video: primaryConstraints });
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : "";
+      if (fallbackConstraints !== undefined && name !== "NotAllowedError" && name !== "PermissionDeniedError") {
+        try {
+          return await navigator.mediaDevices.getUserMedia({ audio: false, video: fallbackConstraints });
+        } catch (fallbackErr) {
+          const fallbackName = fallbackErr instanceof DOMException ? fallbackErr.name : "";
+          if (fallbackName === "NotReadableError" || fallbackName === "AbortError") {
+            // Mobile camera HALs often allow only one active camera sensor at a time.
+            cameraStreamRef.current?.getVideoTracks().forEach((track) => track.stop());
+            return await navigator.mediaDevices.getUserMedia({ audio: false, video: fallbackConstraints });
+          }
+          throw fallbackErr;
+        }
+      }
+      if (name === "NotReadableError" || name === "AbortError") {
+        cameraStreamRef.current?.getVideoTracks().forEach((track) => track.stop());
+        return await navigator.mediaDevices.getUserMedia({ audio: false, video: primaryConstraints });
+      }
+      throw err;
+    }
+  }, []);
 
   const selectInputDevice = useCallback(async (kind: "audio" | "video", deviceId: string): Promise<boolean> => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return false;
     let replacementStream: MediaStream | null = null;
     try {
-      const audio = kind === "audio"
-        ? deviceId ? { deviceId: { exact: deviceId } } : true
-        : false;
-      const video = kind === "video"
-        ? deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } : true
-        : false;
-      replacementStream = await navigator.mediaDevices.getUserMedia({ audio, video });
+      if (kind === "audio") {
+        const audio: MediaTrackConstraints = deviceId
+          ? { deviceId: { exact: deviceId }, ...AUDIO_CONSTRAINTS }
+          : AUDIO_CONSTRAINTS;
+        try {
+          replacementStream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+        } catch (err) {
+          const name = err instanceof DOMException ? err.name : "";
+          if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+            throw err;
+          }
+          const fallbackAudio: MediaTrackConstraints | boolean = deviceId
+            ? { deviceId: { exact: deviceId } }
+            : true;
+          replacementStream = await navigator.mediaDevices.getUserMedia({ audio: fallbackAudio, video: false });
+        }
+      } else {
+        const primaryVideo: MediaTrackConstraints | boolean = deviceId
+          ? { deviceId: { exact: deviceId }, ...CAMERA_VIDEO_CONSTRAINTS }
+          : { ...CAMERA_VIDEO_CONSTRAINTS, facingMode: facingModeRef.current };
+        const fallbackVideo: MediaTrackConstraints | boolean = deviceId
+          ? { deviceId: { exact: deviceId } }
+          : true;
+        replacementStream = await acquireVideoStreamWithFallback(primaryVideo, fallbackVideo);
+      }
       const replacement = kind === "audio"
         ? replacementStream.getAudioTracks()[0]
         : replacementStream.getVideoTracks()[0];
@@ -250,44 +450,66 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
         return false;
       }
 
-      replacement.enabled = kind === "audio" ? !isMutedRef.current : !isCameraOffRef.current;
-      const currentCamera = cameraStreamRef.current;
-      const oldTracks = currentCamera?.getTracks().filter((track) => track.kind === kind) ?? [];
-      const updatedCamera = new MediaStream();
-      currentCamera?.getTracks().filter((track) => track.kind !== kind).forEach((track) => updatedCamera.addTrack(track));
-      updatedCamera.addTrack(replacement);
-      cameraStreamRef.current = updatedCamera;
-      oldTracks.forEach((track) => track.stop());
-      replacementStream.getTracks().filter((track) => track !== replacement).forEach((track) => track.stop());
-
-      if (screenStreamRef.current) {
-        const combined = new MediaStream();
-        updatedCamera.getAudioTracks().forEach((track) => combined.addTrack(track));
-        screenStreamRef.current.getVideoTracks().forEach((track) => combined.addTrack(track));
-        setStream(combined);
-      } else {
-        setStream(updatedCamera);
-      }
-
-      if (kind === "audio") {
-        setHasAudioTrack(true);
-        setSelectedAudioDeviceId(replacement.getSettings().deviceId ?? deviceId);
-      } else {
-        setHasVideoTrack(true);
-        setSelectedVideoDeviceId(replacement.getSettings().deviceId ?? deviceId);
-      }
-      setPermissionError(null);
-      void refreshInputDevices();
+      applyReplacementTrack(kind, replacement, replacementStream, deviceId);
       return true;
     } catch {
       replacementStream?.getTracks().forEach((track) => track.stop());
       setPermissionError(kind === "audio" ? "Could not switch to that microphone." : "Could not switch to that camera.");
       return false;
     }
-  }, [refreshInputDevices]);
+  }, [acquireVideoStreamWithFallback, applyReplacementTrack]);
 
   const selectAudioInput = useCallback((deviceId: string) => selectInputDevice("audio", deviceId), [selectInputDevice]);
   const selectVideoInput = useCallback((deviceId: string) => selectInputDevice("video", deviceId), [selectInputDevice]);
+
+  const flipCamera = useCallback(async (): Promise<boolean> => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return false;
+    const activeFacing = cameraStreamRef.current?.getVideoTracks()[0]?.getSettings().facingMode;
+    const currentFacing = activeFacing === "user" || activeFacing === "environment"
+      ? activeFacing
+      : facingModeRef.current;
+    const nextFacing: "user" | "environment" = currentFacing === "environment" ? "user" : "environment";
+
+    let replacementStream: MediaStream | null = null;
+    try {
+      replacementStream = await acquireVideoStreamWithFallback(
+        { facingMode: { exact: nextFacing }, ...CAMERA_VIDEO_CONSTRAINTS },
+        { facingMode: { exact: nextFacing } }
+      );
+      const replacement = replacementStream.getVideoTracks()[0];
+      if (!replacement) {
+        replacementStream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
+      facingModeRef.current = nextFacing;
+      applyReplacementTrack("video", replacement, replacementStream);
+      return true;
+    } catch {
+      replacementStream?.getTracks().forEach((track) => track.stop());
+      if (videoInputDevices.length > 1) {
+        const currentIndex = videoInputDevices.findIndex((d) => d.deviceId === selectedVideoDeviceId);
+        const nextDevice = videoInputDevices[(currentIndex + 1) % videoInputDevices.length];
+        if (nextDevice?.deviceId) {
+          return selectInputDevice("video", nextDevice.deviceId);
+        }
+      }
+      try {
+        replacementStream = await acquireVideoStreamWithFallback({ facingMode: nextFacing });
+        const replacement = replacementStream.getVideoTracks()[0];
+        if (!replacement) {
+          replacementStream.getTracks().forEach((track) => track.stop());
+          return false;
+        }
+        facingModeRef.current = nextFacing;
+        applyReplacementTrack("video", replacement, replacementStream);
+        return true;
+      } catch {
+        replacementStream?.getTracks().forEach((track) => track.stop());
+        setPermissionError("Could not flip camera.");
+        return false;
+      }
+    }
+  }, [acquireVideoStreamWithFallback, applyReplacementTrack, selectInputDevice, selectedVideoDeviceId, videoInputDevices]);
 
   const stopScreenShare = useCallback(
     (onTrackReplaced?: (track: MediaStreamTrack | null) => void) => {
@@ -323,7 +545,11 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
 
       try {
         const displayStream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
+          video: {
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 30, max: 60 },
+          },
           audio: false,
         });
         const screenTrack = displayStream.getVideoTracks()[0];
@@ -331,6 +557,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
           displayStream.getTracks().forEach((t) => t.stop());
           return false;
         }
+        screenTrack.contentHint = "detail";
 
         screenStreamRef.current = displayStream;
         onScreenEndedCbRef.current = onTrackReplaced;
@@ -378,10 +605,14 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
     enableCamera,
     selectAudioInput,
     selectVideoInput,
+    selectVideoDevice: selectVideoInput,
+    flipCamera,
+    refreshInputDevices,
     setMutedState,
     startScreenShare,
     stopScreenShare,
     stopAllTracks,
     retryMedia,
+    ensureLiveMedia,
   };
 }

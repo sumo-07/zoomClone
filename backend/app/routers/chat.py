@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.core.auth import COOKIE_NAME, get_current_identity
+from app.core.auth import COOKIE_NAME, get_current_identity, require_current_identity
 from app.core.database import get_db
 from app.core.participant_auth import require_participant_token
 from app.models.chat_message import ChatMessage
@@ -42,15 +42,15 @@ def get_chat_history(
     x_participant_id: str | None = Header(default=None, alias="X-Participant-Id"),
     x_participant_token: str | None = Header(default=None, alias="X-Participant-Token"),
     zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
-    identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> ChatHistoryOut:
     meeting = db.query(Meeting).filter(Meeting.meeting_code == code).first()
     if meeting is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Meeting not found")
+    identity: tuple[User, str] | None = None
     participant = None
-    if x_participant_id:
-        require_participant_token(x_participant_token, x_participant_id, meeting.id)
+    if x_participant_id or x_participant_token:
+        require_participant_token(x_participant_token, x_participant_id or "", meeting.id)
         participant = db.query(Participant).filter(
             Participant.id == x_participant_id,
             Participant.meeting_id == meeting.id,
@@ -59,7 +59,8 @@ def get_chat_history(
         ).first()
         if participant is None:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Chat history is unavailable")
-    elif zoom_session:
+    else:
+        identity = require_current_identity(zoom_session=zoom_session, db=db)
         participant = db.query(Participant).filter(
             Participant.meeting_id == meeting.id,
             Participant.user_id == identity[0].id,
@@ -78,7 +79,7 @@ def get_chat_history(
         and meeting.status != "ended"
     )
     authenticated_owner = bool(
-        zoom_session and (
+        identity is not None and (
             meeting.host_id == identity[0].id
             or (participant is not None and participant.user_id == identity[0].id)
         )

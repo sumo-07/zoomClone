@@ -82,6 +82,8 @@ interface ControlBarProps {
   onSendReaction: (emoji: string) => void;
   onSelectAudioInput: (deviceId: string) => void;
   onSelectVideoInput: (deviceId: string) => void;
+  onFlipCamera?: () => void;
+  onOpenDeviceMenu?: (kind: "audio" | "video") => void;
   onChangeMeetingSetting: (action: "set_waiting_room" | "set_meeting_lock" | "set_participant_permission", enabled: boolean, permissionKey?: ParticipantPermission) => void;
   onTurnAllParticipantPermissionsOff: () => void;
   onToggleScreenShare: () => void;
@@ -121,6 +123,8 @@ export function ControlBar({
   onSendReaction,
   onSelectAudioInput,
   onSelectVideoInput,
+  onFlipCamera,
+  onOpenDeviceMenu,
   onChangeMeetingSetting,
   onTurnAllParticipantPermissionsOff,
   onToggleScreenShare,
@@ -174,7 +178,13 @@ export function ControlBar({
 
   const togglePopover = (kind: Exclude<PopoverKind, null>) => {
     if (disabled) return;
-    setOpenPopover((prev) => (prev === kind ? null : kind));
+    setOpenPopover((prev) => {
+      const next = prev === kind ? null : kind;
+      if (next === "audio" || next === "video") {
+        onOpenDeviceMenu?.(next);
+      }
+      return next;
+    });
   };
 
   const handleCopyInvite = async () => {
@@ -245,23 +255,34 @@ export function ControlBar({
                   setOpenPopover(null);
                 }}
               >
-                <span>{!selectedAudioDeviceId ? "✓  " : "　"}Default</span>
+                <span className={styles.deviceCheckCol} aria-hidden="true">
+                  {!selectedAudioDeviceId && <CheckIcon size={14} />}
+                </span>
+                <span className={styles.deviceLabel}>Default</span>
               </button>
-              {audioInputDevices.map((device, index) => (
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={selectedAudioDeviceId === device.deviceId}
-                  className={styles.popoverItem}
-                  key={device.deviceId || `audio-${index}`}
-                  onClick={() => {
-                    onSelectAudioInput(device.deviceId);
-                    setOpenPopover(null);
-                  }}
-                >
-                  <span>{selectedAudioDeviceId === device.deviceId ? "✓  " : "　"}{device.label || `Microphone ${index + 1}`}</span>
-                </button>
-              ))}
+              {audioInputDevices.map((device, index) => {
+                const isSelected = selectedAudioDeviceId === device.deviceId;
+                return (
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isSelected}
+                    className={styles.popoverItem}
+                    key={device.deviceId || `audio-${index}`}
+                    onClick={() => {
+                      onSelectAudioInput(device.deviceId);
+                      setOpenPopover(null);
+                    }}
+                  >
+                    <span className={styles.deviceCheckCol} aria-hidden="true">
+                      {isSelected && <CheckIcon size={14} />}
+                    </span>
+                    <span className={styles.deviceLabel}>
+                      {device.label || `Microphone ${index + 1}`}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -307,23 +328,64 @@ export function ControlBar({
                   setOpenPopover(null);
                 }}
               >
-                <span>{!selectedVideoDeviceId ? "✓  " : "　"}Default</span>
+                <span className={styles.deviceCheckCol} aria-hidden="true">
+                  {!selectedVideoDeviceId && <CheckIcon size={14} />}
+                </span>
+                <span className={styles.deviceLabel}>Default</span>
               </button>
-              {videoInputDevices.map((device, index) => (
+              {videoInputDevices.map((device, index) => {
+                const isSelected = selectedVideoDeviceId === device.deviceId;
+                return (
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isSelected}
+                    className={styles.popoverItem}
+                    key={device.deviceId || `video-${index}`}
+                    onClick={() => {
+                      onSelectVideoInput(device.deviceId);
+                      setOpenPopover(null);
+                    }}
+                  >
+                    <span className={styles.deviceCheckCol} aria-hidden="true">
+                      {isSelected && <CheckIcon size={14} />}
+                    </span>
+                    <span className={styles.deviceLabel}>
+                      {device.label || `Camera ${index + 1}`}
+                    </span>
+                  </button>
+                );
+              })}
+              <div className={styles.deviceDivider} role="separator" />
+              {onFlipCamera && (
                 <button
                   type="button"
-                  role="menuitemradio"
-                  aria-checked={selectedVideoDeviceId === device.deviceId}
+                  role="menuitem"
                   className={styles.popoverItem}
-                  key={device.deviceId || `video-${index}`}
                   onClick={() => {
-                    onSelectVideoInput(device.deviceId);
+                    onFlipCamera();
                     setOpenPopover(null);
                   }}
                 >
-                  <span>{selectedVideoDeviceId === device.deviceId ? "✓  " : "　"}{device.label || `Camera ${index + 1}`}</span>
+                  <span className={styles.deviceCheckCol} aria-hidden="true" />
+                  <span className={styles.deviceLabel}>Flip Front / Back Camera</span>
                 </button>
-              ))}
+              )}
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={hideSelfView}
+                className={styles.popoverItem}
+                onClick={() => {
+                  onToggleHideSelfView();
+                  setOpenPopover(null);
+                }}
+              >
+                <span className={styles.deviceCheckCol} aria-hidden="true">
+                  {hideSelfView && <CheckIcon size={14} />}
+                </span>
+                <span className={styles.deviceLabel}>Hide Self View</span>
+              </button>
             </div>
           )}
         </div>

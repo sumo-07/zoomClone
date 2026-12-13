@@ -29,6 +29,7 @@ export interface UseWebRTCOptions {
   onMovedToWaitingRoom?: () => void;
   onRemoved?: (reason?: string) => void;
   onMeetingEnded?: () => void;
+  onPeerLeft?: (participantId: string, displayName?: string) => void;
   onChatMessage?: (message: MeetingChatMessage) => void;
   onChatError?: (code: string, message: string) => void;
   onReaction?: (reaction: MeetingReaction) => void;
@@ -39,6 +40,8 @@ export interface UseWebRTCOptions {
 export interface UseWebRTCReturn {
   participants: Participant[];
   remoteStreams: Record<string, MediaStream>;
+  activeSpeakerIds: string[];
+  lastSpokeAt: Record<string, number>;
   isReconnecting: boolean;
   isConnected: boolean;
   setInitialParticipants: (list: Participant[]) => void;
@@ -46,6 +49,7 @@ export interface UseWebRTCReturn {
   disconnect: () => void;
   sendChatMessage: (body: string, recipientParticipantId: string | null) => boolean;
   sendReaction: (emoji: string) => boolean;
+  sendScreenShareState: (isScreenSharing: boolean) => boolean;
 }
 
 function getIceServers(): RTCIceServer[] {
@@ -71,6 +75,98 @@ function buildWsUrl(meetingCode: string, participantId: string): string {
   return `${base}/ws/meetings/${encodeURIComponent(meetingCode)}?participant_id=${encodeURIComponent(participantId)}`;
 }
 
+const CAMERA_VIDEO_ENCODING = {
+  maxBitrate: 1_500_000,
+  maxFramerate: 30,
+} as const;
+
+const SCREEN_SHARE_ENCODING = {
+  maxBitrate: 3_000_000,
+  maxFramerate: 60,
+} as const;
+
+function applyLowLatencyPlayout(receiver?: RTCRtpReceiver | null) {
+  if (!receiver) return;
+  try {
+    if ("playoutDelayHint" in receiver) {
+      (receiver as RTCRtpReceiver & { playoutDelayHint?: number }).playoutDelayHint = 0.04;
+    }
+  } catch {
+    // Ignore unsupported playoutDelayHint across browsers
+  }
+}
+
+async function syncLiveKitVideoTrack(room: Room, newTrack: MediaStreamTrack | null) {
+  const isScreenShare = newTrack?.contentHint === "detail";
+  const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
+  const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
+  const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
+
+  if (isScreenShare && newTrack) {
+    if (cameraPub?.track) {
+      await room.localParticipant.unpublishTrack(cameraPub.track, false);
+    }
+    if (screenPub?.track) {
+      if (screenPub.track.mediaStreamTrack !== newTrack) {
+        await (screenPub.track as LocalVideoTrack).replaceTrack(newTrack, {
+          userProvidedTrack: true,
+        });
+      }
+    } else {
+      await room.localParticipant.publishTrack(newTrack, {
+        source: Track.Source.ScreenShare,
+        simulcast: false,
+        screenShareEncoding: SCREEN_SHARE_ENCODING,
+        degradationPreference: "maintain-resolution",
+      });
+    }
+    return;
+  }
+
+  if (screenPub?.track) {
+    await room.localParticipant.unpublishTrack(screenPub.track, false);
+  }
+  if (newTrack && newTrack.readyState === "live") {
+    if (cameraPub?.track) {
+      if (cameraPub.track.mediaStreamTrack !== newTrack) {
+        await (cameraPub.track as LocalVideoTrack).replaceTrack(newTrack, {
+          userProvidedTrack: true,
+        });
+      }
+      if (cameraPub.isMuted && newTrack.enabled) {
+        await (cameraPub.track as LocalVideoTrack).unmute();
+      }
+    } else {
+      await room.localParticipant.publishTrack(newTrack, {
+        source: Track.Source.Camera,
+        videoEncoding: CAMERA_VIDEO_ENCODING,
+        degradationPreference: "maintain-framerate",
+      });
+    }
+  } else if (cameraPub?.track) {
+    await room.localParticipant.unpublishTrack(cameraPub.track, false);
+  }
+}
+
+async function applyP2PVideoParameters(sender: RTCRtpSender, isScreenShare: boolean) {
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) {
+      params.encodings = [{}];
+    }
+    if (isScreenShare) {
+      params.degradationPreference = "maintain-resolution";
+      params.encodings[0].maxBitrate = SCREEN_SHARE_ENCODING.maxBitrate;
+    } else {
+      params.degradationPreference = "maintain-framerate";
+      params.encodings[0].maxBitrate = CAMERA_VIDEO_ENCODING.maxBitrate;
+    }
+    await sender.setParameters(params);
+  } catch {
+    // Ignore unsupported sender parameter updates across browsers
+  }
+}
+
 export function useWebRTC({
   meetingCode,
   participantId,
@@ -88,6 +184,7 @@ export function useWebRTC({
   onMovedToWaitingRoom,
   onRemoved,
   onMeetingEnded,
+  onPeerLeft,
   onChatMessage,
   onChatError,
   onReaction,
@@ -96,6 +193,8 @@ export function useWebRTC({
 }: UseWebRTCOptions): UseWebRTCReturn {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const [activeSpeakerIds, setActiveSpeakerIds] = useState<string[]>([]);
+  const [lastSpokeAt, setLastSpokeAt] = useState<Record<string, number>>({});
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
 
@@ -105,6 +204,12 @@ export function useWebRTC({
   const roomRef = useRef<Room | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const participantsRef = useRef<Participant[]>(participants);
+  participantsRef.current = participants;
+  const remoteStreamsRef = useRef<Record<string, MediaStream>>(remoteStreams);
+  remoteStreamsRef.current = remoteStreams;
+  const activeSpeakerIdsRef = useRef<string[]>(activeSpeakerIds);
+  activeSpeakerIdsRef.current = activeSpeakerIds;
   const localStreamRef = useRef<MediaStream | null>(localStream);
   const isMutedRef = useRef(isMuted);
   isMutedRef.current = isMuted;
@@ -112,53 +217,53 @@ export function useWebRTC({
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectAttemptRef = useRef(0);
+  const lkTrackOpQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const enqueueLkTrackOp = useCallback((op: () => Promise<void>) => {
+    const next = lkTrackOpQueueRef.current.then(op, op);
+    lkTrackOpQueueRef.current = next;
+    return next;
+  }, []);
 
   // Keep latest callbacks in refs so WS listeners never go stale
-  const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated });
-  callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated };
+  const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onPeerLeft, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated });
+  callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onPeerLeft, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated };
 
-  const syncLocalTracksToRoom = useCallback(async (room: Room, stream: MediaStream | null) => {
-    if (!stream || room.state !== ConnectionState.Connected) return;
+  const syncLocalTracksToRoom = useCallback(
+    (room: Room, stream: MediaStream | null) =>
+      enqueueLkTrackOp(async () => {
+        if (!stream || room.state !== ConnectionState.Connected) return;
 
-    const audioTrack = stream.getAudioTracks()[0] ?? null;
-    const videoTrack = stream.getVideoTracks()[0] ?? null;
+        const audioTrack = stream.getAudioTracks().find((t) => t.readyState === "live") ?? null;
+        const videoTrack = stream.getVideoTracks().find((t) => t.readyState === "live") ?? null;
 
-    const audioPub = Array.from(room.localParticipant.audioTrackPublications.values())[0];
-    if (audioTrack) {
-      try {
-        if (audioPub?.track) {
-          if (audioPub.track.mediaStreamTrack !== audioTrack) {
-            await audioPub.track.replaceTrack(audioTrack, { userProvidedTrack: true });
+        const audioPub = Array.from(room.localParticipant.audioTrackPublications.values())[0];
+        if (audioTrack) {
+          try {
+            if (audioPub?.track) {
+              if (audioPub.track.mediaStreamTrack !== audioTrack) {
+                await audioPub.track.replaceTrack(audioTrack, { userProvidedTrack: true });
+              }
+            } else {
+              await room.localParticipant.publishTrack(audioTrack, {
+                source: Track.Source.Microphone,
+              });
+            }
+          } catch {
+            // Ignore track publish race during disconnect
           }
-        } else {
-          await room.localParticipant.publishTrack(audioTrack, {
-            source: Track.Source.Microphone,
-          });
         }
-      } catch {
-        // Ignore track publish race during disconnect
-      }
-    }
 
-    const videoPub = Array.from(room.localParticipant.videoTrackPublications.values())[0];
-    if (videoTrack) {
-      try {
-        if (videoPub?.track) {
-          if (videoPub.track.mediaStreamTrack !== videoTrack) {
-            await (videoPub.track as LocalVideoTrack).replaceTrack(videoTrack, {
-              userProvidedTrack: true,
-            });
+        if (videoTrack) {
+          try {
+            await syncLiveKitVideoTrack(room, videoTrack);
+          } catch {
+            // Ignore track publish race during disconnect
           }
-        } else {
-          await room.localParticipant.publishTrack(videoTrack, {
-            source: Track.Source.Camera,
-          });
         }
-      } catch {
-        // Ignore track publish race during disconnect
-      }
-    }
-  }, []);
+      }),
+    [enqueueLkTrackOp]
+  );
 
   const applyLocalAudioMute = useCallback(async () => {
     const muted = isMutedRef.current;
@@ -192,12 +297,25 @@ export function useWebRTC({
     const identity = participant.identity;
     if (!identity) return;
 
-    const tracks: MediaStreamTrack[] = [];
+    const screenVideoTracks: MediaStreamTrack[] = [];
+    const cameraVideoTracks: MediaStreamTrack[] = [];
+    const audioTracks: MediaStreamTrack[] = [];
     participant.trackPublications.forEach((pub) => {
-      if (pub.isSubscribed && pub.track?.mediaStreamTrack) {
-        tracks.push(pub.track.mediaStreamTrack);
+      if (!pub.isSubscribed || !pub.track?.mediaStreamTrack) return;
+      applyLowLatencyPlayout(pub.track.receiver);
+      const track = pub.track.mediaStreamTrack;
+      if (track.kind === "video") {
+        if (pub.source === Track.Source.ScreenShare) {
+          screenVideoTracks.push(track);
+        } else {
+          cameraVideoTracks.push(track);
+        }
+      } else {
+        audioTracks.push(track);
       }
     });
+    const activeVideoTracks = screenVideoTracks.length > 0 ? screenVideoTracks : cameraVideoTracks;
+    const tracks = [...activeVideoTracks, ...audioTracks];
 
     setRemoteStreams((prev) => {
       if (tracks.length === 0) {
@@ -238,16 +356,36 @@ export function useWebRTC({
       localStream.getTracks().forEach((track) => {
         const existing = senders.find((s) => s.track?.kind === track.kind);
         if (existing) {
-          existing.replaceTrack(track).catch(() => {});
+          if (existing.track !== track) {
+            existing
+              .replaceTrack(track)
+              .then(() => {
+                if (track.kind === "video") {
+                  return applyP2PVideoParameters(existing, track.contentHint === "detail");
+                }
+              })
+              .catch(() => {});
+          }
         } else {
-          pc.addTrack(track, localStream);
+          const sender = pc.addTrack(track, localStream);
+          if (track.kind === "video") {
+            void applyP2PVideoParameters(sender, track.contentHint === "detail");
+          }
         }
       });
     });
   }, [localStream, syncLocalTracksToRoom, applyLocalAudioMute]);
 
   const setInitialParticipants = useCallback((list: Participant[]) => {
-    setParticipants(list.map((p) => normalizeParticipant(p)));
+    setParticipants((prev) => {
+      const prevSharing = new Map(prev.map((p) => [p.id, Boolean(p.is_screen_sharing)]));
+      return list.map((p) => {
+        const normalized = normalizeParticipant(p);
+        return prevSharing.get(normalized.id)
+          ? { ...normalized, is_screen_sharing: true }
+          : normalized;
+      });
+    });
   }, []);
 
   const sendWS = useCallback((msg: Partial<WSMessage>) => {
@@ -272,6 +410,13 @@ export function useWebRTC({
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify({ type: "reaction", emoji }));
+    return true;
+  }, []);
+
+  const sendScreenShareState = useCallback((isScreenSharing: boolean) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({ type: "screen-share", is_screen_sharing: isScreenSharing }));
     return true;
   }, []);
 
@@ -318,7 +463,10 @@ export function useWebRTC({
       const stream = localStreamRef.current;
       if (stream) {
         stream.getTracks().forEach((track) => {
-          pc.addTrack(track, stream);
+          const sender = pc.addTrack(track, stream);
+          if (track.kind === "video") {
+            void applyP2PVideoParameters(sender, track.contentHint === "detail");
+          }
         });
       }
 
@@ -333,6 +481,7 @@ export function useWebRTC({
       };
 
       pc.ontrack = (event) => {
+        applyLowLatencyPlayout(event.receiver);
         const [inboundStream] = event.streams;
         if (inboundStream) {
           setRemoteStreams((prev) => ({
@@ -393,41 +542,80 @@ export function useWebRTC({
   );
 
   const replaceVideoTrack = useCallback(async (newTrack: MediaStreamTrack | null) => {
+    const isScreenShare = newTrack?.contentHint === "detail";
     const room = roomRef.current;
     if (room && room.state === ConnectionState.Connected) {
-      const videoPub = Array.from(room.localParticipant.videoTrackPublications.values())[0];
-      try {
-        if (newTrack) {
-          if (videoPub?.track) {
-            if (videoPub.track.mediaStreamTrack !== newTrack) {
-              await (videoPub.track as LocalVideoTrack).replaceTrack(newTrack, {
-                userProvidedTrack: true,
-              });
-            }
-          } else {
-            await room.localParticipant.publishTrack(newTrack, {
-              source: Track.Source.Camera,
-            });
-          }
-        } else if (videoPub?.track) {
-          await room.localParticipant.unpublishTrack(videoPub.track, false);
+      await enqueueLkTrackOp(async () => {
+        if (room.state !== ConnectionState.Connected) return;
+        try {
+          await syncLiveKitVideoTrack(room, newTrack);
+        } catch {
+          // Ignore track replacement errors during disconnect
         }
-      } catch {
-        // Ignore track replacement errors during disconnect
-      }
+      });
       return;
     }
 
     const tasks: Promise<void>[] = [];
-    peersRef.current.forEach((pc) => {
-      const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
+    peersRef.current.forEach((pc, peerId) => {
+      const videoSender =
+        pc.getSenders().find((s) => s.track?.kind === "video") ??
+        pc.getTransceivers().find((t) => t.receiver.track?.kind === "video")?.sender;
       if (videoSender) {
-        tasks.push(videoSender.replaceTrack(newTrack).catch(() => {}));
+        tasks.push(
+          videoSender
+            .replaceTrack(newTrack)
+            .then(() => {
+              if (newTrack) {
+                return applyP2PVideoParameters(videoSender, isScreenShare);
+              }
+            })
+            .catch(() => {})
+        );
       } else if (newTrack && localStreamRef.current) {
-        pc.addTrack(newTrack, localStreamRef.current);
+        const sender = pc.addTrack(newTrack, localStreamRef.current);
+        tasks.push(
+          createAndSendOffer(peerId).then(() => applyP2PVideoParameters(sender, isScreenShare))
+        );
       }
     });
     await Promise.all(tasks);
+  }, [createAndSendOffer, enqueueLkTrackOp]);
+
+  const updateActiveSpeakers = useCallback((nextIds: string[]) => {
+    const prev = activeSpeakerIdsRef.current;
+    const sameOrder =
+      prev.length === nextIds.length &&
+      prev.every((id, idx) => id === nextIds[idx]);
+    if (sameOrder) return;
+
+    activeSpeakerIdsRef.current = nextIds;
+    setActiveSpeakerIds(nextIds);
+
+    if (nextIds.length > 0) {
+      const now = Date.now();
+      setLastSpokeAt((prevTimes) => {
+        const nextTimes = { ...prevTimes };
+        nextIds.forEach((id, idx) => {
+          nextTimes[id] = now + (nextIds.length - idx);
+        });
+        return nextTimes;
+      });
+    }
+  }, []);
+
+  const removeSpeaker = useCallback((id: string) => {
+    if (activeSpeakerIdsRef.current.includes(id)) {
+      const next = activeSpeakerIdsRef.current.filter((speakerId) => speakerId !== id);
+      activeSpeakerIdsRef.current = next;
+      setActiveSpeakerIds(next);
+    }
+    setLastSpokeAt((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   }, []);
 
   const disconnect = useCallback(() => {
@@ -452,9 +640,12 @@ export function useWebRTC({
       const room = roomRef.current;
       roomRef.current = null;
       room.removeAllListeners();
-      void room.disconnect();
+      void room.disconnect(false);
     }
     closeAllConnections();
+    activeSpeakerIdsRef.current = [];
+    setActiveSpeakerIds([]);
+    setLastSpokeAt({});
     setIsConnected(false);
     setIsReconnecting(false);
   }, [closeAllConnections]);
@@ -547,6 +738,9 @@ export function useWebRTC({
           }
           case "peers": {
             const rawPeers = msg.peers ?? [];
+            const screenSharers = new Set<string>(
+              Array.isArray(msg.screen_sharers) ? msg.screen_sharers.map(String) : []
+            );
             const peerIds: string[] = [];
             const normalizedPeers: Participant[] = [];
 
@@ -566,14 +760,28 @@ export function useWebRTC({
               // Merge self + existing peers
               const byId = new Map<string, Participant>();
               prev.forEach((p) => {
-                if (p.id) byId.set(p.id, p);
+                if (p.id) {
+                  byId.set(p.id, {
+                    ...p,
+                    is_screen_sharing:
+                      p.id === participantId
+                        ? p.is_screen_sharing
+                        : screenSharers.has(p.id) || Boolean(p.is_screen_sharing),
+                  });
+                }
               });
               normalizedPeers.forEach((p) => {
-                byId.set(p.id, { ...byId.get(p.id), ...p });
+                const existing = byId.get(p.id);
+                byId.set(p.id, {
+                  ...existing,
+                  ...p,
+                  is_screen_sharing:
+                    screenSharers.has(p.id) || Boolean(existing?.is_screen_sharing) || Boolean(p.is_screen_sharing),
+                });
               });
               for (const id of peerIds) {
                 if (!byId.has(id)) {
-                  byId.set(id, normalizeParticipant({ id }));
+                  byId.set(id, normalizeParticipant({ id, is_screen_sharing: screenSharers.has(id) }));
                 }
               }
               return Array.from(byId.values());
@@ -593,11 +801,23 @@ export function useWebRTC({
               msg.participant ?? (msg.participant_id ? { id: msg.participant_id } : null);
             if (rawJoined) {
               const joined = normalizeParticipant(rawJoined);
+              const hasExplicitSharing =
+                typeof rawJoined === "object" && "is_screen_sharing" in rawJoined;
               if (joined.id) {
                 setParticipants((prev) => {
                   const exists = prev.some((p) => p.id === joined.id);
                   return exists
-                    ? prev.map((p) => (p.id === joined.id ? { ...p, ...joined } : p))
+                    ? prev.map((p) =>
+                        p.id === joined.id
+                          ? {
+                              ...p,
+                              ...joined,
+                              is_screen_sharing: hasExplicitSharing
+                                ? joined.is_screen_sharing
+                                : p.is_screen_sharing,
+                            }
+                          : p
+                      )
                     : [...prev, joined];
                 });
               }
@@ -612,7 +832,14 @@ export function useWebRTC({
               } else {
                 removeRemoteStream(leftId);
               }
+              removeSpeaker(leftId);
+              const leaving = participantsRef.current.find((p) => p.id === leftId);
+              const resolvedName =
+                typeof msg.display_name === "string" && msg.display_name.trim()
+                  ? msg.display_name.trim()
+                  : leaving?.name;
               setParticipants((prev) => prev.filter((p) => p.id !== leftId));
+              callbacksRef.current.onPeerLeft?.(leftId, resolvedName);
             }
             break;
           }
@@ -672,14 +899,43 @@ export function useWebRTC({
           case "participant-updated": {
             if (msg.participant) {
               const updated = normalizeParticipant(msg.participant);
+              const hasExplicitSharing =
+                typeof msg.participant === "object" && "is_screen_sharing" in msg.participant;
               if (updated.id) {
+                if (updated.is_muted && activeSpeakerIdsRef.current.includes(updated.id)) {
+                  const next = activeSpeakerIdsRef.current.filter((id) => id !== updated.id);
+                  activeSpeakerIdsRef.current = next;
+                  setActiveSpeakerIds(next);
+                }
                 setParticipants((prev) => {
                   const exists = prev.some((p) => p.id === updated.id);
                   return exists
-                    ? prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
+                    ? prev.map((p) =>
+                        p.id === updated.id
+                          ? {
+                              ...p,
+                              ...updated,
+                              is_screen_sharing: hasExplicitSharing
+                                ? updated.is_screen_sharing
+                                : p.is_screen_sharing,
+                            }
+                          : p
+                      )
                     : [...prev, updated];
                 });
               }
+            }
+            break;
+          }
+          case "screen-share": {
+            const sharerId = typeof msg.participant_id === "string" ? msg.participant_id : "";
+            const isSharing = Boolean(msg.is_screen_sharing);
+            if (sharerId) {
+              setParticipants((prev) =>
+                prev.map((p) =>
+                  p.id === sharerId ? { ...p, is_screen_sharing: isSharing } : p
+                )
+              );
             }
             break;
           }
@@ -750,13 +1006,33 @@ export function useWebRTC({
       if (disposed || intentionalCloseRef.current) return;
 
       const room = new Room({
-        adaptiveStream: true,
-        dynacast: true,
+        // VideoTile binds MediaStream via el.srcObject instead of track.attach(),
+        // so adaptiveStream/dynacast would see 0 attached elements and pause video tracks.
+        adaptiveStream: false,
+        dynacast: false,
+        stopLocalTrackOnUnpublish: false,
+        publishDefaults: {
+          videoEncoding: CAMERA_VIDEO_ENCODING,
+          screenShareEncoding: SCREEN_SHARE_ENCODING,
+          degradationPreference: "maintain-framerate",
+          simulcast: true,
+          dtx: true,
+          red: true,
+        },
       });
       roomRef.current = room;
 
-      room.on(RoomEvent.TrackSubscribed, (_track, _pub, participant) => {
+      room.on(RoomEvent.Connected, () => {
         if (disposed) return;
+        room.remoteParticipants.forEach((p) => rebuildRemoteStream(p));
+      });
+      room.on(RoomEvent.ParticipantConnected, (participant) => {
+        if (disposed) return;
+        rebuildRemoteStream(participant);
+      });
+      room.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+        if (disposed) return;
+        applyLowLatencyPlayout(track.receiver);
         rebuildRemoteStream(participant);
       });
       room.on(RoomEvent.TrackUnsubscribed, (_track, _pub, participant) => {
@@ -766,6 +1042,12 @@ export function useWebRTC({
       room.on(RoomEvent.ParticipantDisconnected, (participant) => {
         if (disposed) return;
         removeRemoteStream(participant.identity);
+        removeSpeaker(participant.identity);
+      });
+      room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+        if (disposed) return;
+        const ids = speakers.map((s) => s.identity).filter(Boolean);
+        updateActiveSpeakers(ids);
       });
       room.on(RoomEvent.Reconnecting, () => {
         if (!disposed) setIsReconnecting(true);
@@ -776,13 +1058,16 @@ export function useWebRTC({
       room.on(RoomEvent.Disconnected, () => {
         if (disposed || intentionalCloseRef.current) return;
         setRemoteStreams({});
+        activeSpeakerIdsRef.current = [];
+        setActiveSpeakerIds([]);
+        setLastSpokeAt({});
       });
 
       try {
         await room.connect(url, token);
         if (disposed || intentionalCloseRef.current) {
           room.removeAllListeners();
-          await room.disconnect();
+          await room.disconnect(false);
           return;
         }
         room.remoteParticipants.forEach((p) => rebuildRemoteStream(p));
@@ -824,13 +1109,123 @@ export function useWebRTC({
     getOrCreatePeerConnection,
     rebuildRemoteStream,
     removeRemoteStream,
+    removeSpeaker,
     sendWS,
     syncLocalTracksToRoom,
+    updateActiveSpeakers,
   ]);
+
+  // Native WebRTC fallback: lightweight AudioContext + AnalyserNode speech detection
+  useEffect(() => {
+    if (!enabled || !isConnected || isLiveKitMode || typeof window === "undefined") return;
+
+    const AudioContextCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextCtor) return;
+
+    const audioCtx = new AudioContextCtor();
+    const analysers = new Map<
+      string,
+      {
+        trackId: string;
+        source: MediaStreamAudioSourceNode;
+        analyser: AnalyserNode;
+        data: Float32Array<ArrayBuffer>;
+      }
+    >();
+
+    const tick = () => {
+      const desired = new Map<string, MediaStreamTrack>();
+
+      if (participantId && localStreamRef.current && !isMutedRef.current) {
+        const localAudio = localStreamRef.current
+          .getAudioTracks()
+          .find((t) => t.readyState === "live" && t.enabled);
+        if (localAudio) {
+          desired.set(participantId, localAudio);
+        }
+      }
+
+      for (const [peerId, stream] of Object.entries(remoteStreamsRef.current)) {
+        const participant = participantsRef.current.find((p) => p.id === peerId);
+        if (participant?.is_muted) continue;
+        const remoteAudio = stream
+          .getAudioTracks()
+          .find((t) => t.readyState === "live" && t.enabled);
+        if (remoteAudio) {
+          desired.set(peerId, remoteAudio);
+        }
+      }
+
+      for (const [id, entry] of analysers.entries()) {
+        const wanted = desired.get(id);
+        if (!wanted || wanted.id !== entry.trackId) {
+          entry.source.disconnect();
+          analysers.delete(id);
+        }
+      }
+
+      for (const [id, track] of desired.entries()) {
+        if (analysers.has(id)) continue;
+        try {
+          const singleTrackStream = new MediaStream([track]);
+          const source = audioCtx.createMediaStreamSource(singleTrackStream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          analysers.set(id, {
+            trackId: track.id,
+            source,
+            analyser,
+            data: new Float32Array(analyser.fftSize),
+          });
+        } catch {
+          // Ignore tracks that cannot be attached to AudioContext
+        }
+      }
+
+      if (audioCtx.state === "suspended" && analysers.size > 0) {
+        void audioCtx.resume().catch(() => undefined);
+      }
+
+      const speaking: Array<{ id: string; rms: number }> = [];
+      for (const [id, entry] of analysers.entries()) {
+        entry.analyser.getFloatTimeDomainData(entry.data);
+        let sumSquares = 0;
+        for (let i = 0; i < entry.data.length; i += 1) {
+          const sample = entry.data[i];
+          sumSquares += sample * sample;
+        }
+        const rms = Math.sqrt(sumSquares / entry.data.length);
+        if (rms > 0.02) {
+          speaking.push({ id, rms });
+        }
+      }
+
+      speaking.sort((a, b) => b.rms - a.rms);
+      updateActiveSpeakers(speaking.map((s) => s.id));
+    };
+
+    const timer = setInterval(tick, 250);
+
+    return () => {
+      clearInterval(timer);
+      for (const entry of analysers.values()) {
+        entry.source.disconnect();
+      }
+      analysers.clear();
+      if (audioCtx.state !== "closed") {
+        void audioCtx.close().catch(() => undefined);
+      }
+    };
+  }, [enabled, isConnected, isLiveKitMode, participantId, updateActiveSpeakers]);
 
   return {
     participants,
     remoteStreams,
+    activeSpeakerIds,
+    lastSpokeAt,
     isReconnecting,
     isConnected,
     setInitialParticipants,
@@ -838,5 +1233,6 @@ export function useWebRTC({
     disconnect,
     sendChatMessage,
     sendReaction,
+    sendScreenShareState,
   };
 }

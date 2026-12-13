@@ -190,7 +190,11 @@ async def mark_participant_left(
         ws_manager.disconnect(meeting.meeting_code, participant.id)
         await ws_manager.broadcast(
             meeting.meeting_code,
-            {"type": "peer-left", "participant_id": participant.id},
+            {
+                "type": "peer-left",
+                "participant_id": participant.id,
+                "display_name": participant.display_name,
+            },
             exclude_id=participant.id,
         )
         return
@@ -201,7 +205,11 @@ async def mark_participant_left(
     ws_manager.disconnect(meeting.meeting_code, participant.id)
     await ws_manager.broadcast(
         meeting.meeting_code,
-        {"type": "peer-left", "participant_id": participant.id},
+        {
+            "type": "peer-left",
+            "participant_id": participant.id,
+            "display_name": participant.display_name,
+        },
         exclude_id=participant.id,
     )
     schedule_auto_end_if_empty(db, meeting)

@@ -13,6 +13,8 @@ interface VideoGridProps {
   localParticipantId: string;
   localStream: MediaStream | null;
   remoteStreams: Record<string, MediaStream>;
+  activeSpeakerIds?: string[];
+  lastSpokeAt?: Record<string, number>;
   viewMode: VideoViewMode;
   hideSelfView?: boolean;
   controlsVisible: boolean;
@@ -23,6 +25,8 @@ interface VideoGridProps {
 
 const MAX_TILES_PER_PAGE = 12;
 const PAGE_SLICE_WITH_OVERFLOW = 11;
+const EMPTY_SPEAKER_IDS: string[] = [];
+const EMPTY_LAST_SPOKE_AT: Record<string, number> = {};
 
 function getGridClass(count: number): string {
   if (count <= 1) return styles.grid1;
@@ -38,6 +42,8 @@ export const VideoGrid = React.memo(function VideoGrid({
   localParticipantId,
   localStream,
   remoteStreams,
+  activeSpeakerIds = EMPTY_SPEAKER_IDS,
+  lastSpokeAt = EMPTY_LAST_SPOKE_AT,
   viewMode,
   hideSelfView = false,
   controlsVisible,
@@ -48,13 +54,41 @@ export const VideoGrid = React.memo(function VideoGrid({
   const presentationRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(0);
 
-  const visibleParticipants = useMemo(
-    () =>
-      hideSelfView
-        ? participants.filter((p) => p.id !== localParticipantId)
-        : participants,
-    [hideSelfView, participants, localParticipantId]
-  );
+  const visibleParticipants = useMemo(() => {
+    const base = hideSelfView
+      ? participants.filter(
+          (p) => p.id !== localParticipantId || Boolean(p.is_screen_sharing)
+        )
+      : participants;
+
+    if (activeSpeakerIds.length === 0 && Object.keys(lastSpokeAt).length === 0) {
+      return base;
+    }
+
+    const activeRank = new Map<string, number>();
+    activeSpeakerIds.forEach((id, idx) => activeRank.set(id, idx));
+
+    const originalIndex = new Map<string, number>();
+    base.forEach((p, idx) => originalIndex.set(p.id, idx));
+
+    return [...base].sort((a, b) => {
+      const aRank = activeRank.get(a.id);
+      const bRank = activeRank.get(b.id);
+      if (aRank !== undefined && bRank !== undefined) {
+        return aRank - bRank;
+      }
+      if (aRank !== undefined) return -1;
+      if (bRank !== undefined) return 1;
+
+      const aSpoke = lastSpokeAt[a.id] ?? 0;
+      const bSpoke = lastSpokeAt[b.id] ?? 0;
+      if (aSpoke !== bSpoke) {
+        return bSpoke - aSpoke;
+      }
+
+      return (originalIndex.get(a.id) ?? 0) - (originalIndex.get(b.id) ?? 0);
+    });
+  }, [hideSelfView, participants, localParticipantId, activeSpeakerIds, lastSpokeAt]);
 
   const totalPages =
     visibleParticipants.length <= MAX_TILES_PER_PAGE
@@ -100,6 +134,23 @@ export const VideoGrid = React.memo(function VideoGrid({
     const screenSharer = visibleParticipants.find((p) => p.is_screen_sharing);
     if (screenSharer) return screenSharer;
 
+    for (const speakerId of activeSpeakerIds) {
+      const active = visibleParticipants.find((p) => p.id === speakerId);
+      if (active) return active;
+    }
+
+    let latestRemote: Participant | null = null;
+    let latestRemoteSpokeAt = 0;
+    for (const p of visibleParticipants) {
+      if (p.id === localParticipantId) continue;
+      const spokeAt = lastSpokeAt[p.id] ?? 0;
+      if (spokeAt > latestRemoteSpokeAt) {
+        latestRemoteSpokeAt = spokeAt;
+        latestRemote = p;
+      }
+    }
+    if (latestRemote) return latestRemote;
+
     const unmutedRemote = visibleParticipants.find(
       (p) => p.id !== localParticipantId && !p.is_muted
     );
@@ -111,7 +162,7 @@ export const VideoGrid = React.memo(function VideoGrid({
     if (firstRemote) return firstRemote;
 
     return visibleParticipants[0];
-  }, [visibleParticipants, pinnedIds, localParticipantId]);
+  }, [visibleParticipants, pinnedIds, localParticipantId, activeSpeakerIds, lastSpokeAt]);
 
   if (visibleParticipants.length === 0) {
     return (
@@ -139,7 +190,7 @@ export const VideoGrid = React.memo(function VideoGrid({
         className={`${styles.speakerLayout} ${!controlsVisible ? styles.speakerLayoutImmersed : ""}`}
         ref={presentationRef}
       >
-        {stripParticipants.length > 0 && (
+        {pinnedIds.length === 0 && stripParticipants.length > 0 && (
           <div className={styles.speakerStrip} aria-label="Other participants">
             {stripParticipants.map((p, idx) => {
               const key = p.id || `strip-${idx}`;
@@ -152,7 +203,7 @@ export const VideoGrid = React.memo(function VideoGrid({
                   stream={stream}
                   isLocal={isLocal}
                   compact
-                  isActiveSpeaker={!p.is_muted}
+                  isActiveSpeaker={!p.is_muted && activeSpeakerIds.includes(p.id)}
                   onPin={onTogglePin}
                   isPinned={pinnedIds.includes(p.id)}
                 />
@@ -166,10 +217,14 @@ export const VideoGrid = React.memo(function VideoGrid({
             participant={primaryParticipant}
             stream={primaryStream}
             isLocal={isPrimaryLocal}
-            isActiveSpeaker={!primaryParticipant.is_muted}
+            isActiveSpeaker={!primaryParticipant.is_muted && activeSpeakerIds.includes(primaryParticipant.id)}
             onPin={onTogglePin}
             isPinned={pinnedIds.includes(primaryParticipant.id)}
-            onFullscreen={primaryParticipant.is_screen_sharing ? handleFullscreen : undefined}
+            onFullscreen={
+              primaryParticipant.is_screen_sharing || pinnedIds.includes(primaryParticipant.id)
+                ? handleFullscreen
+                : undefined
+            }
           />
         </div>
       </div>
@@ -202,8 +257,8 @@ export const VideoGrid = React.memo(function VideoGrid({
               participant={p}
               stream={stream}
               isLocal={isLocal}
-              isActiveSpeaker={!p.is_muted}
-              onPin={() => onTogglePin(p.id)}
+              isActiveSpeaker={!p.is_muted && activeSpeakerIds.includes(p.id)}
+              onPin={onTogglePin}
               isPinned={pinnedIds.includes(p.id)}
             />
           );

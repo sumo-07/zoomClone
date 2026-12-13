@@ -1,8 +1,14 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { MeetingSessionProvider } from "@/context/MeetingSessionContext";
 import "@/styles/tokens.css";
 import "@/styles/globals.css";
 import "@/styles/utilities.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   title: "Zoom Workplace",

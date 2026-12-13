@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { type RailSection } from "@/components/dashboard/SideRail";
@@ -8,7 +8,7 @@ import { PreJoinScreen } from "@/components/meeting/PreJoinScreen";
 import { WaitingRoomScreen } from "@/components/meeting/WaitingRoomScreen";
 import { WorkplaceMeetingShell } from "@/components/meeting/WorkplaceMeetingShell";
 import { useMeetingSession } from "@/context/MeetingSessionContext";
-import { getMeeting, getWaitingRoomStatus, joinMeeting, leaveMeeting } from "@/lib/api";
+import { getCurrentAccount, getMeeting, getWaitingRoomStatus, joinMeeting, leaveMeeting } from "@/lib/api";
 import type { Meeting, WaitingRoomStatus } from "@/types/meeting";
 import styles from "./page.module.css";
 
@@ -19,9 +19,11 @@ export default function MeetingPage() {
 
   const rawCode = params?.code ?? "";
   const meetingCode = decodeURIComponent(rawCode).replace(/\s+/g, "");
-  const initialName = searchParams.get("name") || "Alex Morgan";
+  const queryName = searchParams.get("name") || "";
   const initialPasscode = searchParams.get("pwd") || "";
   const occurrenceAt = searchParams.get("occurrence");
+  const [accountName, setAccountName] = useState("");
+  const initialName = queryName || accountName;
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [loadingMeeting, setLoadingMeeting] = useState(true);
@@ -48,6 +50,8 @@ export default function MeetingPage() {
     startMeetingSession,
     endMeetingSession,
   } = useMeetingSession();
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
 
   const isSameActiveSession = activeSession?.meeting.code === meetingCode;
 
@@ -68,8 +72,26 @@ export default function MeetingPage() {
   }, [pendingWaiting, meetingCode, clearPendingWaiting]);
 
   useEffect(() => {
-    document.title = meeting?.title || meetingCode || "Meeting";
-  }, [meeting?.title, meetingCode]);
+    if (queryName) return;
+    let cancelled = false;
+    void getCurrentAccount()
+      .then((account) => {
+        if (!cancelled && account.name) {
+          setAccountName(account.name);
+        }
+      })
+      .catch(() => {
+        // Guest without an active session enters their display name on Pre-Join.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [queryName]);
+
+  useEffect(() => {
+    const resolvedTitle = isSameActiveSession ? activeSession?.meeting.title : meeting?.title;
+    document.title = resolvedTitle || meetingCode || "Meeting";
+  }, [isSameActiveSession, activeSession?.meeting.title, meeting?.title, meetingCode]);
 
   const requestAndEnableMedia = async () => {
     const acquired = await media.retryMedia();
@@ -199,6 +221,15 @@ export default function MeetingPage() {
         setWaitingStatus(status);
         if (status === "admitted") {
           setIsJoining(true);
+          const currentMedia = mediaRef.current;
+          const wantAudio = !waitingState.isMuted;
+          const wantVideo = !waitingState.isCameraOff;
+          currentMedia.setMutedState(waitingState.isMuted);
+          currentMedia.setCameraOff(waitingState.isCameraOff);
+          if ((wantAudio && !currentMedia.hasAudioTrack) || (wantVideo && !currentMedia.hasVideoTrack)) {
+            await currentMedia.ensureLiveMedia(wantAudio, wantVideo);
+            if (cancelled) return;
+          }
           const res = await joinMeeting(meetingCode, {
             name: waitingState.displayName,
             participant_id: waitingState.participantId,

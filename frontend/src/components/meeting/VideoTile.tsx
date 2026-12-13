@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { FullscreenIcon, MicOffIcon } from "@/components/Icons";
+import { FullscreenIcon, MicOffIcon, MicOnIcon } from "@/components/Icons";
 import { getInitials } from "@/lib/meeting";
 import type { Participant } from "@/types/meeting";
 import styles from "./VideoTile.module.css";
@@ -28,6 +28,7 @@ export const VideoTile = React.memo(function VideoTile({
   onFullscreen,
 }: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const hasLiveVideoTrack = Boolean(
     stream && stream.getVideoTracks().some((t) => t.readyState === "live")
@@ -40,8 +41,16 @@ export const VideoTile = React.memo(function VideoTile({
     const el = videoRef.current;
     if (el && stream && el.srcObject !== stream) {
       el.srcObject = stream;
+      void el.play().catch(() => {});
     }
   }, [stream, showVideo]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (el && !isLocal && stream && el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+  }, [isLocal, stream]);
 
   const videoClasses = [
     styles.video,
@@ -54,11 +63,7 @@ export const VideoTile = React.memo(function VideoTile({
   const tileClasses = [
     styles.tile,
     compact ? styles.tileCompact : "",
-    isActiveSpeaker
-      ? styles.tileActiveSpeaker
-      : participant.is_host
-        ? styles.tileHighlight
-        : "",
+    isActiveSpeaker ? styles.tileActiveSpeaker : "",
     isPinned ? styles.tilePinned : "",
   ]
     .filter(Boolean)
@@ -73,7 +78,7 @@ export const VideoTile = React.memo(function VideoTile({
           ref={videoRef}
           className={videoClasses}
           autoPlay
-          muted={isLocal || participant.is_muted}
+          muted
           playsInline
         />
       ) : (
@@ -84,6 +89,15 @@ export const VideoTile = React.memo(function VideoTile({
             {getInitials(participant.name)}
           </div>
         </div>
+      )}
+
+      {!isLocal && stream && (
+        <audio
+          ref={audioRef}
+          autoPlay
+          playsInline
+          muted={participant.is_muted}
+        />
       )}
 
       {participant.is_screen_sharing && !compact && (
@@ -128,8 +142,12 @@ export const VideoTile = React.memo(function VideoTile({
       <div
         className={`${styles.namePill} ${compact ? styles.namePillCompact : ""}`}
       >
-        {participant.is_muted && (
+        {participant.is_muted ? (
           <MicOffIcon size={compact ? 14 : 16} className={styles.micOffIcon} />
+        ) : (
+          isActiveSpeaker && (
+            <MicOnIcon size={compact ? 14 : 16} className={styles.micOnIcon} />
+          )
         )}
         <span className={styles.nameText}>
           {participant.name}

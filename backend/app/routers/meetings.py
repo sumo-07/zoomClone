@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.auth import COOKIE_NAME, get_current_identity, get_current_user
+from app.core.auth import COOKIE_NAME, get_current_identity, require_current_identity, require_current_user
 from app.core.participant_auth import (
     create_participant_token,
     require_participant_token,
@@ -57,19 +57,21 @@ def _get_meeting_or_404(db: Session, code: str) -> Meeting:
 
 def _require_meeting_owner_access(
     meeting: Meeting,
-    identity: tuple[User, str],
+    db: Session,
     zoom_session: str | None,
     x_host_token: str | None,
 ) -> None:
-    """Allow an authenticated/default session owner or a caller with the meeting's host token."""
-    if meeting.host_id != identity[0].id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
-    if zoom_session or identity[1] == "default":
+    """Allow an authenticated session owner or a caller with a valid host token."""
+    if zoom_session:
+        identity = require_current_identity(zoom_session=zoom_session, db=db)
+        if meeting.host_id != identity[0].id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Meeting owner required")
         return
-    if not x_host_token or not meeting.host_secret or not secrets.compare_digest(
-        x_host_token, meeting.host_secret
-    ):
+    if x_host_token:
+        if meeting.host_secret and secrets.compare_digest(x_host_token, meeting.host_secret):
+            return
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Host access required")
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
 
 def _participant_payload(participant: Participant) -> dict:
@@ -99,7 +101,7 @@ def _meeting_id_is_expired(db: Session, meeting: Meeting, now: datetime) -> bool
 
 
 @router.get("", response_model=MeetingListResponse)
-def list_meetings(db: Session = Depends(get_db), host: User = Depends(get_current_user)) -> MeetingListResponse:
+def list_meetings(db: Session = Depends(get_db), host: User = Depends(require_current_user)) -> MeetingListResponse:
     """Expand recurring series into calendar events that share one meeting ID."""
     now = datetime.now(timezone.utc)
     source_meetings = db.query(Meeting).filter(Meeting.host_id == host.id).all()
@@ -165,7 +167,7 @@ def list_meetings(db: Session = Depends(get_db), host: User = Depends(get_curren
 
 
 @router.post("", response_model=MeetingCreateOut, status_code=status.HTTP_201_CREATED)
-def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db), host: User = Depends(get_current_user)) -> MeetingCreateOut:
+def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db), host: User = Depends(require_current_user)) -> MeetingCreateOut:
     """Create a scheduled or instant meeting with a unique 10-digit code."""
     host_secret = secrets.token_urlsafe(24)
     try:
@@ -224,12 +226,11 @@ def update_meeting(
     payload: MeetingCreate,
     x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
     zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
-    identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> MeetingOut:
     """Update the schedule and settings for one meeting or its full series."""
     meeting = _get_meeting_or_404(db, code)
-    _require_meeting_owner_access(meeting, identity, zoom_session, x_host_token)
+    _require_meeting_owner_access(meeting, db, zoom_session, x_host_token)
     if meeting.is_instant or meeting.status != "scheduled":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -273,11 +274,10 @@ def get_meeting_passcode(
     code: str,
     x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
     zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
-    identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> dict[str, str | None]:
     meeting = _get_meeting_or_404(db, code)
-    _require_meeting_owner_access(meeting, identity, zoom_session, x_host_token)
+    _require_meeting_owner_access(meeting, db, zoom_session, x_host_token)
     return {"passcode": meeting.passcode}
 
 
@@ -338,12 +338,11 @@ def delete_meeting(
     code: str,
     x_host_token: str | None = Header(default=None, alias="X-Host-Token"),
     zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
-    identity: tuple[User, str] = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ) -> None:
     """Remove one scheduled or ended meeting after verifying its host token."""
     meeting = _get_meeting_or_404(db, code)
-    _require_meeting_owner_access(meeting, identity, zoom_session, x_host_token)
+    _require_meeting_owner_access(meeting, db, zoom_session, x_host_token)
     if meeting.status == "live":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -804,7 +803,15 @@ async def update_controls(
             return {"status": "host_changed", "participant": _participant_payload(target)}
 
         target.is_waiting = True
+        waiting_room_enabled = False
+        if not meeting.waiting_room:
+            meeting.waiting_room = True
+            waiting_room_enabled = True
         db.commit()
+        if waiting_room_enabled:
+            await ws_manager.broadcast(
+                code, {"type": "meeting-settings-updated", **_meeting_settings_payload(meeting)}
+            )
         await ws_manager.send_to_peer(code, target.id, {"type": "moved-to-waiting-room"})
         await ws_manager.broadcast(code, {"type": "peer-left", "participant_id": target.id}, exclude_id=target.id)
         return {"status": "waiting", "participant_id": target.id}
@@ -823,15 +830,21 @@ async def update_controls(
         for p in active_others:
             p.is_muted = True
         db.commit()
-        for p in active_others:
-            db.refresh(p)
+        refreshed_others = (
+            db.query(Participant)
+            .filter(Participant.id.in_([p.id for p in active_others]))
+            .all()
+            if active_others
+            else []
+        )
+        for p in refreshed_others:
             await ws_manager.send_to_peer(
                 code, p.id, {"type": "force-mute", "participant_id": p.id}
             )
             await ws_manager.broadcast(
                 code, {"type": "participant-updated", "participant": _participant_payload(p)}
             )
-        return {"status": "ok", "muted_count": len(active_others)}
+        return {"status": "ok", "muted_count": len(refreshed_others)}
 
     if action == "remove":
         if not target_id:

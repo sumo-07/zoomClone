@@ -59,6 +59,8 @@ def client(tmp_path, monkeypatch):
 
     app.dependency_overrides[database.get_db] = override_get_db
     with ParticipantAwareTestClient(app) as test_client:
+        auth_res = test_client.post("/api/auth/default")
+        assert auth_res.status_code == 200
         yield test_client
 
     for task in list(meeting_service._auto_end_timers.values()):
@@ -119,7 +121,6 @@ def test_accounts_have_isolated_meeting_lists(client: TestClient):
     assert private.status_code == 201
     assert {m["title"] for m in client.get("/api/meetings").json()["upcoming"]} == {"Private account"}
     client.post("/api/auth/default")
-    client.cookies.clear()
     default_titles = {m["title"] for m in client.get("/api/meetings").json()["upcoming"]}
     assert "Shared default" in default_titles
     assert "Private account" not in default_titles
@@ -146,6 +147,8 @@ def test_account_owner_controls_edit_delete_and_guests_stay_off_dashboard(client
     client.cookies.clear()
     guest = client.post(f"/api/meetings/{code}/join", json={"display_name": "Guest", "passcode": passcode})
     assert guest.status_code == 200
+    assert client.get("/api/meetings").status_code == 401
+    assert client.post("/api/auth/default").status_code == 200
     assert all(item["meeting_code"] != code for item in client.get("/api/meetings").json()["upcoming"])
 
 
@@ -461,6 +464,13 @@ def test_signed_up_account_meeting_rejects_cookie_less_edit_while_default_user_c
     private_code = created.json()["meeting_code"]
 
     client.cookies.clear()
+    unauthenticated = client.put(
+        f"/api/meetings/{private_code}",
+        json={"title": "Unauthorized Edit"},
+    )
+    assert unauthenticated.status_code == 401
+
+    assert client.post("/api/auth/default").status_code == 200
     forbidden = client.put(
         f"/api/meetings/{private_code}",
         json={"title": "Unauthorized Edit"},
@@ -805,7 +815,7 @@ def test_websocket_signaling_and_disconnect(client: TestClient):
         left_msg = ws1.receive_json()
         while left_msg.get("type") == "ping":
             left_msg = ws1.receive_json()
-        assert left_msg == {"type": "peer-left", "participant_id": p2}
+        assert left_msg == {"type": "peer-left", "participant_id": p2, "display_name": "Peer 2"}
 
 
 def test_join_returns_livekit_token_when_configured(client: TestClient, monkeypatch):
@@ -1084,3 +1094,52 @@ def test_host_rejoins_live_meeting_after_leaving_while_participant_remains(clien
     rejoined_data = rejoined_host.json()
     assert rejoined_data["role"] == "host"
     assert rejoined_data["host_token"] == host_token
+
+
+def test_put_in_waiting_room_enables_waiting_room_and_broadcasts_settings(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    created = client.post(
+        "/api/meetings",
+        json={"title": "Auto Waiting Room", "is_instant": True, "waiting_room": False},
+    ).json()
+    code = created["meeting_code"]
+    assert created["waiting_room"] is False
+
+    host = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Host", "host_token": created["host_token"]},
+    ).json()
+    guest = client.post(
+        f"/api/meetings/{code}/join",
+        json={"display_name": "Guest"},
+    ).json()
+
+    broadcasts: list[tuple[str, dict, str | None]] = []
+    original_broadcast = ws_manager.broadcast
+
+    async def spy_broadcast(room_code: str, message: dict, exclude_id: str | None = None):
+        broadcasts.append((room_code, message, exclude_id))
+        await original_broadcast(room_code, message, exclude_id=exclude_id)
+
+    monkeypatch.setattr(ws_manager, "broadcast", spy_broadcast)
+
+    moved = client.patch(
+        f"/api/meetings/{code}/controls",
+        headers={"X-Participant-Id": host["participant_id"]},
+        json={"action": "put_in_waiting_room", "target_participant_id": guest["participant_id"]},
+    )
+    assert moved.status_code == 200
+    assert moved.json() == {"status": "waiting", "participant_id": guest["participant_id"]}
+
+    meeting_state = client.get(f"/api/meetings/{code}")
+    assert meeting_state.status_code == 200
+    assert meeting_state.json()["meeting"]["waiting_room"] is True
+
+    settings_updates = [
+        msg
+        for room_code, msg, _ in broadcasts
+        if room_code == code and msg.get("type") == "meeting-settings-updated"
+    ]
+    assert len(settings_updates) == 1
+    assert settings_updates[0]["waiting_room"] is True

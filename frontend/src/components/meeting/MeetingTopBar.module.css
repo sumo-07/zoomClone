@@ -13,12 +13,14 @@
   background-color: rgba(0, 0, 0, 0.7);
   color: var(--text-on-dark);
   transform: translateY(0);
-  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  opacity: 1;
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
   backdrop-filter: blur(8px);
 }
 
 .topBarHidden {
-  transform: translateY(-48px);
+  transform: translateY(-100%);
+  opacity: 0;
   pointer-events: none;
 }
 

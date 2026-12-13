@@ -266,6 +266,12 @@ function DashboardContent() {
         onSearchChange={setSearchQuery}
         meetings={meetings}
         onJoinOrStart={startMeetingAsHost}
+        onLogoClick={() => {
+          setActiveSection("home");
+          if (tabParam) {
+            router.replace("/");
+          }
+        }}
         onNavigateBack={() => setActiveSection("home")}
         onNavigateForward={() => setActiveSection("calendar")}
         onHistoryClick={() => {
@@ -318,7 +324,11 @@ function DashboardContent() {
                     setScheduleInitialDate(null);
                     setShowScheduleModal(true);
                   }}
-                  onShareScreen={() => setShowJoinModal(true)}
+                  onShareScreen={() =>
+                    setError(
+                      "Zoom Notes is a placeholder here. Use New meeting, Join, Schedule, Calendar, or Meeting Chat."
+                    )
+                  }
                   isCreating={isCreating}
                   hasActiveMeeting={Boolean(activeSession)}
                   onBackToMeeting={restoreMeeting}
@@ -330,7 +340,9 @@ function DashboardContent() {
                     className={`${styles.quickPill} ${activeQuickPill === "recordings" ? styles.quickPillActive : ""}`}
                     onClick={() => {
                       setActiveQuickPill("recordings");
-                      setMeetingTab("recent");
+                      setError(
+                        "Cloud Recordings is a placeholder here. Use New meeting, Join, Schedule, Calendar, or Meeting Chat."
+                      );
                     }}
                   >
                     <span className={`${styles.pillCircle} ${styles.pillRose}`}>
@@ -344,7 +356,9 @@ function DashboardContent() {
                     className={`${styles.quickPill} ${activeQuickPill === "summaries" ? styles.quickPillActive : ""}`}
                     onClick={() => {
                       setActiveQuickPill("summaries");
-                      setMeetingTab("upcoming");
+                      setError(
+                        "AI Summaries is a placeholder here. Use New meeting, Join, Schedule, Calendar, or Meeting Chat."
+                      );
                     }}
                   >
                     <span className={`${styles.pillCircle} ${styles.pillIndigo}`}>
@@ -358,8 +372,8 @@ function DashboardContent() {
                     className={`${styles.quickPill} ${activeQuickPill === "notes" ? styles.quickPillActive : ""}`}
                     onClick={() => {
                       setActiveQuickPill("notes");
-                      setMeetingTab((prev) =>
-                        prev === "recent" ? "upcoming" : "recent"
+                      setError(
+                        "My Notes is a placeholder here. Use New meeting, Join, Schedule, Calendar, or Meeting Chat."
                       );
                     }}
                   >

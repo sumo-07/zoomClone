@@ -149,11 +149,38 @@ def test_default_identity_uses_seven_day_jwt(client):
 
 
 def test_current_account_requires_a_session_cookie(client):
+    client.cookies.clear()
     assert client.get("/api/auth/me").status_code == 401
     client.post("/api/auth/default")
     current = client.get("/api/auth/me")
     assert current.status_code == 200
     assert current.json()["is_default"] is True
+
+
+def test_protected_routes_require_session_cookie_when_unauthenticated(client):
+    created = client.post("/api/meetings", json={"title": "Cookie Check", "scheduled_at": "2030-01-01T12:00:00Z"})
+    assert created.status_code == 201
+    code = created.json()["meeting_code"]
+    host_token = created.json()["host_token"]
+
+    client.cookies.clear()
+    assert client.get("/api/meetings").status_code == 401
+    assert client.post("/api/meetings", json={"title": "No Auth", "is_instant": True}).status_code == 401
+    assert client.get("/api/profile").status_code == 401
+    assert client.put("/api/profile", json={"name": "No Auth"}).status_code == 401
+    assert client.put(f"/api/meetings/{code}", json={"title": "No Auth", "scheduled_at": "2030-01-02T12:00:00Z"}).status_code == 401
+    assert client.get(f"/api/meetings/{code}/passcode").status_code == 401
+    assert client.delete(f"/api/meetings/{code}").status_code == 401
+    assert client.get(f"/api/meetings/{code}/chat").status_code == 401
+
+    headers = {"X-Host-Token": host_token}
+    assert client.get(f"/api/meetings/{code}/passcode", headers=headers).status_code == 200
+    assert client.put(
+        f"/api/meetings/{code}",
+        json={"title": "Host Token Edit", "scheduled_at": "2030-01-02T12:00:00Z"},
+        headers=headers,
+    ).status_code == 200
+    assert client.delete(f"/api/meetings/{code}", headers=headers).status_code == 204
 
 
 def test_database_enforces_case_insensitive_email_uniqueness(client):

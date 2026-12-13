@@ -17,6 +17,7 @@ import {
   ExitMinimizeIcon,
   MicOffIcon,
   MicOnIcon,
+  ShareScreenIcon,
   VideoOffIcon,
   VideoOnIcon,
 } from "@/components/Icons";
@@ -85,9 +86,12 @@ export function MeetingRoom({
   const [permissionToastDismissed, setPermissionToastDismissed] = useState(false);
   const [waitingParticipants, setWaitingParticipants] = useState<Participant[]>([]);
   const [waitingNotifications, setWaitingNotifications] = useState<Participant[]>([]);
+  const [leaveNotification, setLeaveNotification] = useState<{ id: string; name: string } | null>(null);
   const seenWaitingIdsRef = useRef<Set<string> | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leaveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const pipAudioRef = useRef<HTMLAudioElement | null>(null);
   const chatPopoutChannelRef = useRef<BroadcastChannel | null>(null);
   const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const reactionPositionRef = useRef(0);
@@ -178,9 +182,35 @@ export function MeetingRoom({
     setTerminationNotice("This meeting has been ended by the host.");
   }, [media]);
 
+  const dismissLeaveNotification = useCallback(() => {
+    if (leaveToastTimerRef.current) {
+      clearTimeout(leaveToastTimerRef.current);
+      leaveToastTimerRef.current = null;
+    }
+    setLeaveNotification(null);
+  }, []);
+
+  const handlePeerLeft = useCallback(
+    (leftParticipantId: string, displayName?: string) => {
+      if (!isLocalHost || leftParticipantId === localParticipant.id) return;
+      const name = displayName?.trim() || "A participant";
+      if (leaveToastTimerRef.current) {
+        clearTimeout(leaveToastTimerRef.current);
+      }
+      setLeaveNotification({ id: leftParticipantId, name });
+      leaveToastTimerRef.current = setTimeout(() => {
+        setLeaveNotification(null);
+        leaveToastTimerRef.current = null;
+      }, 4000);
+    },
+    [isLocalHost, localParticipant.id]
+  );
+
   const {
     participants,
     remoteStreams,
+    activeSpeakerIds,
+    lastSpokeAt,
     isReconnecting,
     isConnected,
     setInitialParticipants,
@@ -188,6 +218,7 @@ export function MeetingRoom({
     disconnect,
     sendChatMessage,
     sendReaction,
+    sendScreenShareState,
   } = useWebRTC({
     meetingCode: meeting.code,
     participantId: localParticipant.id,
@@ -205,6 +236,7 @@ export function MeetingRoom({
     onMovedToWaitingRoom,
     onRemoved: handleRemoved,
     onMeetingEnded: handleMeetingEnded,
+    onPeerLeft: handlePeerLeft,
     onChatMessage: handleChatMessage,
     onChatError: handleChatError,
     onReaction: handleReaction,
@@ -215,6 +247,10 @@ export function MeetingRoom({
   useEffect(() => () => {
     reactionTimersRef.current.forEach((timer) => clearTimeout(timer));
     reactionTimersRef.current.clear();
+    if (leaveToastTimerRef.current) {
+      clearTimeout(leaveToastTimerRef.current);
+      leaveToastTimerRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
@@ -305,6 +341,18 @@ export function MeetingRoom({
       setHasConnectedOnce(true);
     }
   }, [isConnected]);
+
+  const prevScreenSharingRef = useRef(false);
+  useEffect(() => {
+    if (!isConnected) {
+      prevScreenSharingRef.current = false;
+      return;
+    }
+    if (media.isScreenSharing !== prevScreenSharingRef.current) {
+      prevScreenSharingRef.current = media.isScreenSharing;
+      sendScreenShareState(media.isScreenSharing);
+    }
+  }, [isConnected, media.isScreenSharing, sendScreenShareState]);
 
   useEffect(() => {
     if (media.permissionError) {
@@ -567,6 +615,7 @@ export function MeetingRoom({
   };
 
   const handleMoveToWaitingRoom = async (targetId: string) => {
+    setMeetingSettings((prev) => ({ ...prev, waitingRoom: true }));
     await updateMeetingControls({
       action: "put_in_waiting_room",
       target_participant_id: targetId,
@@ -679,19 +728,37 @@ export function MeetingRoom({
   const pipParticipant = useMemo(() => {
     const screenSharer = displayParticipants.find((p) => p.is_screen_sharing);
     if (screenSharer) return screenSharer;
-    const unmutedRemote = displayParticipants.find(
-      (p) => p.id !== localParticipant.id && !p.is_muted
-    );
-    if (unmutedRemote) return unmutedRemote;
-    const firstRemote = displayParticipants.find((p) => p.id !== localParticipant.id);
-    if (firstRemote) return firstRemote;
+
+    const remotes = displayParticipants.filter((p) => p.id !== localParticipant.id);
+    if (remotes.length > 0) {
+      for (const speakerId of activeSpeakerIds) {
+        const speakingRemote = remotes.find((p) => p.id === speakerId);
+        if (speakingRemote) return speakingRemote;
+      }
+      let latestRemote: Participant | null = null;
+      let latestSpoke = 0;
+      for (const remote of remotes) {
+        const ts = lastSpokeAt[remote.id] ?? 0;
+        if (ts > latestSpoke) {
+          latestSpoke = ts;
+          latestRemote = remote;
+        }
+      }
+      if (latestRemote) return latestRemote;
+
+      const unmutedRemote = remotes.find((p) => !p.is_muted);
+      if (unmutedRemote) return unmutedRemote;
+      return remotes[0];
+    }
+
     return displayParticipants.find((p) => p.id === localParticipant.id) ?? localParticipant;
-  }, [displayParticipants, localParticipant]);
+  }, [displayParticipants, localParticipant, activeSpeakerIds, lastSpokeAt]);
 
   const pipStream =
     pipParticipant.id === localParticipant.id
       ? media.stream
       : (remoteStreams[pipParticipant.id] ?? null);
+  const isPipLocal = pipParticipant.id === localParticipant.id;
 
   const hasPipVideoTrack = Boolean(
     pipStream && pipStream.getVideoTracks().some((t) => t.readyState === "live")
@@ -706,6 +773,18 @@ export function MeetingRoom({
       el.srcObject = pipStream;
     }
   }, [isMinimized, pipStream, showPipVideo]);
+
+  useEffect(() => {
+    const el = pipAudioRef.current;
+    if (isMinimized && !isPipLocal && el && pipStream && el.srcObject !== pipStream) {
+      el.srcObject = pipStream;
+    }
+  }, [isMinimized, isPipLocal, pipStream]);
+
+  const activeScreenSharer = useMemo(
+    () => displayParticipants.find((p) => p.is_screen_sharing) ?? null,
+    [displayParticipants]
+  );
 
   if (terminationNotice) {
     return (
@@ -729,7 +808,6 @@ export function MeetingRoom({
   }
 
   if (isMinimized) {
-    const isPipLocal = pipParticipant.id === localParticipant.id;
     const pipVideoClass = [
       styles.pipVideo,
       isPipLocal && !pipParticipant.is_screen_sharing ? styles.pipVideoMirrored : "",
@@ -745,13 +823,22 @@ export function MeetingRoom({
             ref={pipVideoRef}
             className={pipVideoClass}
             autoPlay
-            muted={isPipLocal || pipParticipant.is_muted}
+            muted
             playsInline
           />
         ) : (
           <div className={styles.pipAvatarWrap}>
             <span className={styles.pipAvatar}>{getInitials(pipParticipant.name)}</span>
           </div>
+        )}
+
+        {!isPipLocal && pipStream && (
+          <audio
+            ref={pipAudioRef}
+            autoPlay
+            playsInline
+            muted={pipParticipant.is_muted}
+          />
         )}
 
         <button
@@ -807,6 +894,8 @@ export function MeetingRoom({
       onMouseMove={resetHideTimer}
       onMouseEnter={resetHideTimer}
       onMouseDown={resetHideTimer}
+      onTouchStart={resetHideTimer}
+      onPointerDown={resetHideTimer}
       onKeyDown={resetHideTimer}
     >
       <MeetingTopBar
@@ -824,6 +913,25 @@ export function MeetingRoom({
 
       <div className={styles.stage}>
         <FloatingReactions reactions={activeReactions} />
+        {leaveNotification && isLocalHost && (
+          <div
+            className={`${styles.leaveToast} ${isParticipantsOpen || isChatOpen ? styles.leaveToastWithSidebar : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className={styles.leaveToastText}>
+              {leaveNotification.name} left the meeting
+            </span>
+            <button
+              type="button"
+              className={styles.leaveToastDismiss}
+              onClick={dismissLeaveNotification}
+              aria-label="Dismiss participant left notification"
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        )}
         {waitingNotifications[0] && isLocalHost && (
           <div className={`${styles.waitingToast} ${isParticipantsOpen ? styles.waitingToastWithSidebar : ""}`} role="status" aria-live="polite">
             <span className={styles.waitingToastText}>{waitingNotifications[0].name} entered the waiting room</span>
@@ -862,11 +970,39 @@ export function MeetingRoom({
           </div>
         )}
 
+        {activeScreenSharer && (
+          <div
+            className={`${styles.screenShareBanner} ${
+              activeScreenSharer.id === localParticipant.id ? styles.screenShareBannerSelf : ""
+            } ${!effectiveControlsVisible ? styles.screenShareBannerImmersed : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            <ShareScreenIcon size={15} className={styles.screenShareIcon} />
+            <span className={styles.screenShareText}>
+              {activeScreenSharer.id === localParticipant.id
+                ? "You are screen sharing"
+                : `${activeScreenSharer.name} is sharing their screen`}
+            </span>
+            {activeScreenSharer.id === localParticipant.id && (
+              <button
+                type="button"
+                className={styles.screenShareStopBtn}
+                onClick={() => void handleToggleScreenShare()}
+              >
+                Stop Share
+              </button>
+            )}
+          </div>
+        )}
+
         <VideoGrid
           participants={displayParticipants}
           localParticipantId={localParticipant.id}
           localStream={media.stream}
           remoteStreams={remoteStreams}
+          activeSpeakerIds={activeSpeakerIds}
+          lastSpokeAt={lastSpokeAt}
           viewMode={viewMode}
           hideSelfView={hideSelfView}
           controlsVisible={effectiveControlsVisible}
@@ -1014,6 +1150,8 @@ export function MeetingRoom({
         }}
         onSelectAudioInput={(deviceId) => { void media.selectAudioInput(deviceId); }}
         onSelectVideoInput={(deviceId) => { void media.selectVideoInput(deviceId); }}
+        onFlipCamera={() => { void media.flipCamera(); }}
+        onOpenDeviceMenu={() => { void media.refreshInputDevices(); }}
         onChangeMeetingSetting={(action, enabled, permissionKey) => { void handleMeetingSettingChange(action, enabled, permissionKey); }}
         onTurnAllParticipantPermissionsOff={() => { void handleTurnAllParticipantPermissionsOff(); }}
         onToggleScreenShare={handleToggleScreenShare}

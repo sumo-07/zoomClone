@@ -80,6 +80,9 @@ export function ParticipantsSidebar({
   onToggleSelfCamera,
 }: ParticipantsSidebarProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
   const [isWaitingExpanded, setIsWaitingExpanded] = useState(true);
   const [isJoinedExpanded, setIsJoinedExpanded] = useState(true);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
@@ -89,6 +92,33 @@ export function ParticipantsSidebar({
   const offset = useRef({ x: 0, y: 0 });
   const animation = useRef<Animation | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
+
+  useEffect(() => {
+    if (!renamingId) return;
+    requestAnimationFrame(() => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    });
+  }, [renamingId]);
+
+  const startRename = (participant: Participant) => {
+    setOpenMenuId(null);
+    setRenamingId(participant.id);
+    setRenameValue(participant.name);
+  };
+
+  const submitRename = () => {
+    if (!renamingId) return;
+    const nextName = renameValue.trim();
+    if (nextName) {
+      onRenameParticipant(renamingId, nextName);
+    }
+    setRenamingId(null);
+  };
+
+  const cancelRename = () => {
+    setRenamingId(null);
+  };
 
   useEffect(() => {
     if (!isPoppedOut) return;
@@ -251,18 +281,55 @@ export function ParticipantsSidebar({
           const menuOpen = openMenuId === p.id;
 
           const suffix = getParticipantSuffix(isSelf, p.is_host);
+          const isRenaming = renamingId === p.id;
 
           return (
             <div key={key} className={styles.row}>
               <div className={styles.userInfo}>
                 <span className={styles.avatar}>{getInitials(p.name)}</span>
-                <span className={styles.name}>
-                  {p.name}
-                  <span className={styles.nameSuffix}>{suffix}</span>
-                </span>
+                {isRenaming ? (
+                  <form
+                    className={styles.renameForm}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      submitRename();
+                    }}
+                  >
+                    <input
+                      ref={renameInputRef}
+                      type="text"
+                      className={styles.renameInput}
+                      value={renameValue}
+                      onChange={(event) => setRenameValue(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          cancelRename();
+                        }
+                      }}
+                      aria-label={`Rename ${p.name}`}
+                    />
+                    <button type="submit" className={styles.renameSaveBtn}>
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.renameCancelBtn}
+                      onClick={cancelRename}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <span className={styles.name}>
+                    {p.name}
+                    <span className={styles.nameSuffix}>{suffix}</span>
+                  </span>
+                )}
               </div>
 
-              <div className={styles.rowRight}>
+              {!isRenaming && (
+                <div className={styles.rowRight}>
                 {showSelfActions || showHostActions ? (
                   <>
                     <button type="button" className={`${styles.statusIcon} ${p.is_muted ? styles.statusMuted : ""}`} onClick={isSelf ? onToggleSelfMic : () => onToggleParticipantMic(p.id)} aria-label={p.is_muted ? `Unmute ${isSelf ? "your microphone" : p.name}` : `Mute ${isSelf ? "your microphone" : p.name}`} title={p.is_muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={p.is_muted}>
@@ -298,11 +365,7 @@ export function ParticipantsSidebar({
                           setOpenMenuId(null);
                           onToggleSelfCamera();
                         }} disabled={p.is_camera_off && !isLocalHost && !canStartVideo}>{p.is_camera_off ? "Start Video" : "Stop Video"}</button>
-                        {(isLocalHost || canRenameSelf) && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
-                          setOpenMenuId(null);
-                          const nextName = window.prompt("Enter your display name", p.name)?.trim();
-                          if (nextName) onRenameParticipant(p.id, nextName);
-                        }}>Rename self</button>}
+                        {(isLocalHost || canRenameSelf) && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => startRename(p)}>Rename self</button>}
                       </div>
                     )}
                   </div>
@@ -338,11 +401,7 @@ export function ParticipantsSidebar({
                           setOpenMenuId(null);
                           onMakeHost(p.id);
                         }}>Make Host</button>}
-                        {isLocalHost && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
-                          setOpenMenuId(null);
-                          const nextName = window.prompt("Enter a new display name", p.name)?.trim();
-                          if (nextName) onRenameParticipant(p.id, nextName);
-                        }}>Rename</button>}
+                        {isLocalHost && <button type="button" role="menuitem" className={styles.menuItem} onClick={() => startRename(p)}>Rename</button>}
                         {isLocalHost && <>
                           <div className={styles.menuDivider} />
                           <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
@@ -371,6 +430,7 @@ export function ParticipantsSidebar({
                   </div>
                 )}
               </div>
+              )}
             </div>
           );
           })}

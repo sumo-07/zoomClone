@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { type RailSection } from "@/components/dashboard/SideRail";
 import { MeetingRoom } from "@/components/meeting/MeetingRoom";
@@ -57,6 +57,8 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
   const router = useRouter();
   const pathname = usePathname();
   const media = useMediaStream({ autoStart: false });
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
 
   const [activeSession, setActiveSession] = useState<ActiveMeetingSession | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -83,6 +85,14 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
   }, [pathname, activeMeetingCode]);
 
   const startMeetingSession = useCallback((session: ActiveMeetingSession) => {
+    const currentMedia = mediaRef.current;
+    currentMedia.setMutedState(session.initialMuted);
+    currentMedia.setCameraOff(session.initialCameraOff);
+    const wantAudio = !session.initialMuted;
+    const wantVideo = !session.initialCameraOff;
+    if ((wantAudio && !currentMedia.hasAudioTrack) || (wantVideo && !currentMedia.hasVideoTrack)) {
+      void currentMedia.ensureLiveMedia(wantAudio, wantVideo);
+    }
     setPendingWaiting(null);
     setActiveSession(session);
     setIsMinimized(false);
@@ -162,7 +172,7 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
 
       el.style.setProperty("--pip-left", `${Math.round(nextLeft)}px`);
       el.style.setProperty("--pip-top", `${Math.round(nextTop)}px`);
-      setIsPipDragged(true);
+      setIsPipDragged((prev) => (prev ? prev : true));
     };
 
     const handlePointerUp = () => {
@@ -214,19 +224,34 @@ export function MeetingSessionProvider({ children }: { children: React.ReactNode
         .join(" ")
     : styles.meetingContainerEmbedded;
 
+  const contextValue = useMemo(
+    () => ({
+      activeSession,
+      isMinimized,
+      media,
+      pendingWaiting,
+      clearPendingWaiting,
+      startMeetingSession,
+      minimizeMeeting,
+      restoreMeeting,
+      endMeetingSession,
+    }),
+    [
+      activeSession,
+      isMinimized,
+      media,
+      pendingWaiting,
+      clearPendingWaiting,
+      startMeetingSession,
+      minimizeMeeting,
+      restoreMeeting,
+      endMeetingSession,
+    ]
+  );
+
   return (
     <MeetingSessionContext.Provider
-      value={{
-        activeSession,
-        isMinimized,
-        media,
-        pendingWaiting,
-        clearPendingWaiting,
-        startMeetingSession,
-        minimizeMeeting,
-        restoreMeeting,
-        endMeetingSession,
-      }}
+      value={contextValue}
     >
       {children}
 

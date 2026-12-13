@@ -108,3 +108,16 @@ def get_current_identity(
 
 def get_current_user(identity: tuple[User, str] = Depends(get_current_identity)) -> User:
     return identity[0]
+
+
+def require_current_identity(
+    zoom_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
+    db: Session = Depends(get_db),
+) -> tuple[User, str]:
+    if not zoom_session:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return get_current_identity(db=db, zoom_session=zoom_session)
+
+
+def require_current_user(identity: tuple[User, str] = Depends(require_current_identity)) -> User:
+    return identity[0]
