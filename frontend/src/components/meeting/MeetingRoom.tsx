@@ -858,6 +858,8 @@ export function MeetingRoom({
       onMouseMove={resetHideTimer}
       onMouseEnter={resetHideTimer}
       onMouseDown={resetHideTimer}
+      onTouchStart={resetHideTimer}
+      onPointerDown={resetHideTimer}
       onKeyDown={resetHideTimer}
     >
       <MeetingTopBar
