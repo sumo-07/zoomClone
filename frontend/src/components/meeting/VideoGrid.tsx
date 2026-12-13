@@ -188,7 +188,7 @@ export const VideoGrid = React.memo(function VideoGrid({
         className={`${styles.speakerLayout} ${!controlsVisible ? styles.speakerLayoutImmersed : ""}`}
         ref={presentationRef}
       >
-        {stripParticipants.length > 0 && (
+        {pinnedIds.length === 0 && stripParticipants.length > 0 && (
           <div className={styles.speakerStrip} aria-label="Other participants">
             {stripParticipants.map((p, idx) => {
               const key = p.id || `strip-${idx}`;
@@ -218,7 +218,11 @@ export const VideoGrid = React.memo(function VideoGrid({
             isActiveSpeaker={!primaryParticipant.is_muted && activeSpeakerIds.includes(primaryParticipant.id)}
             onPin={onTogglePin}
             isPinned={pinnedIds.includes(primaryParticipant.id)}
-            onFullscreen={primaryParticipant.is_screen_sharing ? handleFullscreen : undefined}
+            onFullscreen={
+              primaryParticipant.is_screen_sharing || pinnedIds.includes(primaryParticipant.id)
+                ? handleFullscreen
+                : undefined
+            }
           />
         </div>
       </div>
