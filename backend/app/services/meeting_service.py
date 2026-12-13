@@ -4,6 +4,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core import database
@@ -104,8 +105,8 @@ def generate_meeting_code(db: Session) -> str:
 
 
 def get_or_create_default_host(db: Session) -> User:
-    """Return the primary host user, creating a default one if none exists."""
-    host = db.query(User).first()
+    """Return the primary default host user, creating it if it does not exist."""
+    host = db.query(User).filter(func.lower(User.email) == "alex.morgan@zoom.local").first()
     if host is not None:
         return host
     host = User(name="Alex Morgan", email="alex.morgan@zoom.local", avatar_color="#2D8CFF")

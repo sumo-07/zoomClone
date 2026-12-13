@@ -1,13 +1,28 @@
 from collections.abc import Generator
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
 
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
+is_sqlite = settings.DATABASE_URL.startswith("sqlite") and "libsql" not in settings.DATABASE_URL.lower()
+connect_args = {"check_same_thread": False} if is_sqlite else {}
 
 engine = create_engine(settings.DATABASE_URL, connect_args=connect_args)
+
+if is_sqlite:
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL;")
+            cursor.execute("PRAGMA synchronous=NORMAL;")
+            cursor.execute("PRAGMA busy_timeout=5000;")
+            cursor.execute("PRAGMA cache_size=-16000;")
+            cursor.execute("PRAGMA temp_store=MEMORY;")
+        finally:
+            cursor.close()
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
@@ -57,6 +72,10 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
                 conn.exec_driver_sql(
                     f"ALTER TABLE meetings ADD COLUMN {name} {definition}"
                 )
+        if "host_id" in cols:
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_meetings_host_id ON meetings(host_id)"
+            )
         participant_cols = [
             row[1] for row in conn.exec_driver_sql("PRAGMA table_info(participants)").fetchall()
         ]
@@ -67,6 +86,10 @@ def ensure_schema_migrations(target_engine: Engine | None = None) -> None:
         if participant_cols and "allow_multi_pin" not in participant_cols:
             conn.exec_driver_sql(
                 "ALTER TABLE participants ADD COLUMN allow_multi_pin BOOLEAN NOT NULL DEFAULT 0"
+            )
+        if "user_id" in participant_cols:
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_participants_user_id ON participants(user_id)"
             )
 def get_db() -> Generator[Session, None, None]:
     """Yield a database session per request and close it cleanly."""
