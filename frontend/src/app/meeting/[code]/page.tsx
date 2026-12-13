@@ -19,7 +19,7 @@ export default function MeetingPage() {
 
   const rawCode = params?.code ?? "";
   const meetingCode = decodeURIComponent(rawCode).replace(/\s+/g, "");
-  const initialName = searchParams.get("name") || "Alex Morgan";
+  const initialName = searchParams.get("name") || "";
   const initialPasscode = searchParams.get("pwd") || "";
   const occurrenceAt = searchParams.get("occurrence");
 
