@@ -41,6 +41,7 @@ export const VideoTile = React.memo(function VideoTile({
     const el = videoRef.current;
     if (el && stream && el.srcObject !== stream) {
       el.srcObject = stream;
+      void el.play().catch(() => {});
     }
   }, [stream, showVideo]);
 

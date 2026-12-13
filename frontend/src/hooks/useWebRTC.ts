@@ -165,66 +165,81 @@ export function useWebRTC({
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectAttemptRef = useRef(0);
+  const lkTrackOpQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const enqueueLkTrackOp = useCallback((op: () => Promise<void>) => {
+    const next = lkTrackOpQueueRef.current.then(op, op);
+    lkTrackOpQueueRef.current = next;
+    return next;
+  }, []);
 
   // Keep latest callbacks in refs so WS listeners never go stale
   const callbacksRef = useRef({ onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onPeerLeft, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated });
   callbacksRef.current = { onForceMute, onForceUnmute, onForceVideoState, onAskStartVideo, onHostChanged, onMovedToWaitingRoom, onRemoved, onMeetingEnded, onPeerLeft, onChatMessage, onChatError, onReaction, onMeetingSettingsUpdated, onChatSettingsUpdated };
 
-  const syncLocalTracksToRoom = useCallback(async (room: Room, stream: MediaStream | null) => {
-    if (!stream || room.state !== ConnectionState.Connected) return;
+  const syncLocalTracksToRoom = useCallback(
+    (room: Room, stream: MediaStream | null) =>
+      enqueueLkTrackOp(async () => {
+        if (!stream || room.state !== ConnectionState.Connected) return;
 
-    const audioTrack = stream.getAudioTracks().find((t) => t.readyState === "live") ?? null;
-    const videoTrack = stream.getVideoTracks().find((t) => t.readyState === "live") ?? null;
+        const audioTrack = stream.getAudioTracks().find((t) => t.readyState === "live") ?? null;
+        const videoTrack = stream.getVideoTracks().find((t) => t.readyState === "live") ?? null;
 
-    const audioPub = Array.from(room.localParticipant.audioTrackPublications.values())[0];
-    if (audioTrack) {
-      try {
-        if (audioPub?.track) {
-          if (audioPub.track.mediaStreamTrack !== audioTrack) {
-            await audioPub.track.replaceTrack(audioTrack, { userProvidedTrack: true });
+        const audioPub = Array.from(room.localParticipant.audioTrackPublications.values())[0];
+        if (audioTrack) {
+          try {
+            if (audioPub?.track) {
+              if (audioPub.track.mediaStreamTrack !== audioTrack) {
+                await audioPub.track.replaceTrack(audioTrack, { userProvidedTrack: true });
+              }
+            } else {
+              await room.localParticipant.publishTrack(audioTrack, {
+                source: Track.Source.Microphone,
+              });
+            }
+          } catch {
+            // Ignore track publish race during disconnect
           }
-        } else {
-          await room.localParticipant.publishTrack(audioTrack, {
-            source: Track.Source.Microphone,
-          });
         }
-      } catch {
-        // Ignore track publish race during disconnect
-      }
-    }
 
-    const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
-    const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
-    const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
-    if (videoTrack) {
-      const isScreenShare = videoTrack.contentHint === "detail";
-      const targetPub = isScreenShare ? screenPub : cameraPub;
-      try {
-        if (targetPub?.track) {
-          if (targetPub.track.mediaStreamTrack !== videoTrack) {
-            await (targetPub.track as LocalVideoTrack).replaceTrack(videoTrack, {
-              userProvidedTrack: true,
-            });
+        const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
+        const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
+        const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
+        if (videoTrack) {
+          const isScreenShare = videoTrack.contentHint === "detail";
+          const targetSource = isScreenShare ? Track.Source.ScreenShare : Track.Source.Camera;
+          const targetPub = isScreenShare ? screenPub : cameraPub;
+          if (videoPubs.some((p) => p.source === targetSource && p.track?.mediaStreamTrack === videoTrack)) {
+            return;
           }
-        } else if (isScreenShare) {
-          await room.localParticipant.publishTrack(videoTrack, {
-            source: Track.Source.ScreenShare,
-            simulcast: false,
-            screenShareEncoding: SCREEN_SHARE_ENCODING,
-            degradationPreference: "maintain-resolution",
-          });
-        } else {
-          await room.localParticipant.publishTrack(videoTrack, {
-            source: Track.Source.Camera,
-            videoEncoding: CAMERA_VIDEO_ENCODING,
-            degradationPreference: "maintain-framerate",
-          });
+          try {
+            if (targetPub?.track) {
+              if (targetPub.track.mediaStreamTrack !== videoTrack) {
+                await (targetPub.track as LocalVideoTrack).replaceTrack(videoTrack, {
+                  userProvidedTrack: true,
+                });
+              }
+            } else if (isScreenShare) {
+              await room.localParticipant.publishTrack(videoTrack, {
+                source: Track.Source.ScreenShare,
+                simulcast: false,
+                screenShareEncoding: SCREEN_SHARE_ENCODING,
+                degradationPreference: "maintain-resolution",
+              });
+            } else {
+              await room.localParticipant.publishTrack(videoTrack, {
+                source: Track.Source.Camera,
+                videoEncoding: CAMERA_VIDEO_ENCODING,
+                degradationPreference: "maintain-framerate",
+              });
+            }
+          } catch {
+            // Ignore track publish race during disconnect
+          }
         }
-      } catch {
-        // Ignore track publish race during disconnect
-      }
-    }
-  }, []);
+      }),
+    [enqueueLkTrackOp]
+  );
 
   const applyLocalAudioMute = useCallback(async () => {
     const muted = isMutedRef.current;
@@ -275,7 +290,8 @@ export function useWebRTC({
         audioTracks.push(track);
       }
     });
-    const tracks = [...screenVideoTracks, ...cameraVideoTracks, ...audioTracks];
+    const activeVideoTracks = screenVideoTracks.length > 0 ? screenVideoTracks : cameraVideoTracks;
+    const tracks = [...activeVideoTracks, ...audioTracks];
 
     setRemoteStreams((prev) => {
       if (tracks.length === 0) {
@@ -505,53 +521,57 @@ export function useWebRTC({
     const isScreenShare = newTrack?.contentHint === "detail";
     const room = roomRef.current;
     if (room && room.state === ConnectionState.Connected) {
-      const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
-      const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
-      const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
-      try {
-        if (isScreenShare && newTrack) {
-          if (screenPub?.track) {
-            if (screenPub.track.mediaStreamTrack !== newTrack) {
+      await enqueueLkTrackOp(async () => {
+        if (room.state !== ConnectionState.Connected) return;
+        const videoPubs = Array.from(room.localParticipant.videoTrackPublications.values());
+        const screenPub = videoPubs.find((p) => p.source === Track.Source.ScreenShare);
+        const cameraPub = videoPubs.find((p) => p.source === Track.Source.Camera);
+        try {
+          if (isScreenShare && newTrack) {
+            if (screenPub?.track) {
+              if (screenPub.track.mediaStreamTrack === newTrack) {
+                return;
+              }
               await (screenPub.track as LocalVideoTrack).replaceTrack(newTrack, {
                 userProvidedTrack: true,
               });
-            }
-          } else {
-            await room.localParticipant.publishTrack(newTrack, {
-              source: Track.Source.ScreenShare,
-              simulcast: false,
-              screenShareEncoding: SCREEN_SHARE_ENCODING,
-              degradationPreference: "maintain-resolution",
-            });
-          }
-        } else {
-          if (screenPub?.track) {
-            await room.localParticipant.unpublishTrack(screenPub.track, false);
-          }
-          if (newTrack) {
-            if (cameraPub?.track) {
-              if (cameraPub.track.mediaStreamTrack !== newTrack) {
-                await (cameraPub.track as LocalVideoTrack).replaceTrack(newTrack, {
-                  userProvidedTrack: true,
-                });
-              }
-              if (cameraPub.isMuted && newTrack.enabled) {
-                await (cameraPub.track as LocalVideoTrack).unmute();
-              }
             } else {
               await room.localParticipant.publishTrack(newTrack, {
-                source: Track.Source.Camera,
-                videoEncoding: CAMERA_VIDEO_ENCODING,
-                degradationPreference: "maintain-framerate",
+                source: Track.Source.ScreenShare,
+                simulcast: false,
+                screenShareEncoding: SCREEN_SHARE_ENCODING,
+                degradationPreference: "maintain-resolution",
               });
             }
-          } else if (cameraPub?.track) {
-            await room.localParticipant.unpublishTrack(cameraPub.track, false);
+          } else {
+            if (screenPub?.track) {
+              await room.localParticipant.unpublishTrack(screenPub.track, false);
+            }
+            if (newTrack) {
+              if (cameraPub?.track) {
+                if (cameraPub.track.mediaStreamTrack !== newTrack) {
+                  await (cameraPub.track as LocalVideoTrack).replaceTrack(newTrack, {
+                    userProvidedTrack: true,
+                  });
+                }
+                if (cameraPub.isMuted && newTrack.enabled) {
+                  await (cameraPub.track as LocalVideoTrack).unmute();
+                }
+              } else {
+                await room.localParticipant.publishTrack(newTrack, {
+                  source: Track.Source.Camera,
+                  videoEncoding: CAMERA_VIDEO_ENCODING,
+                  degradationPreference: "maintain-framerate",
+                });
+              }
+            } else if (cameraPub?.track) {
+              await room.localParticipant.unpublishTrack(cameraPub.track, false);
+            }
           }
+        } catch {
+          // Ignore track replacement errors during disconnect
         }
-      } catch {
-        // Ignore track replacement errors during disconnect
-      }
+      });
       return;
     }
 
@@ -579,7 +599,7 @@ export function useWebRTC({
       }
     });
     await Promise.all(tasks);
-  }, [createAndSendOffer]);
+  }, [createAndSendOffer, enqueueLkTrackOp]);
 
   const updateActiveSpeakers = useCallback((nextIds: string[]) => {
     const prev = activeSpeakerIdsRef.current;
