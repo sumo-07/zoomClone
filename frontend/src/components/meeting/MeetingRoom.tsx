@@ -551,9 +551,12 @@ export function MeetingRoom({
       return;
     }
 
-    await media.startScreenShare((track) => {
+    const started = await media.startScreenShare((track) => {
       replaceVideoTrack(track);
     });
+    if (!started) {
+      setPermissionToastDismissed(false);
+    }
   };
 
   const handleAcceptStartVideo = async () => {
@@ -946,19 +949,23 @@ export function MeetingRoom({
         {media.permissionError && !permissionToastDismissed && (
           <div className={styles.permissionToast} role="status" aria-live="polite">
             <span className={styles.permissionToastText}>
-              Please enable access to your microphone and camera for the best experience.
+              {media.permissionError.toLowerCase().includes("screen sharing")
+                ? media.permissionError
+                : "Please enable access to your microphone and camera for the best experience."}
             </span>
-            <button
-              type="button"
-              className={styles.permissionToastRetry}
-              onClick={() => {
-                setPermissionToastDismissed(false);
-                void media.retryMedia();
-              }}
-              disabled={media.isLoading}
-            >
-              {media.isLoading ? "Retrying..." : "Retry"}
-            </button>
+            {!media.permissionError.toLowerCase().includes("screen sharing") && (
+              <button
+                type="button"
+                className={styles.permissionToastRetry}
+                onClick={() => {
+                  setPermissionToastDismissed(false);
+                  void media.retryMedia();
+                }}
+                disabled={media.isLoading}
+              >
+                {media.isLoading ? "Retrying..." : "Retry"}
+              </button>
+            )}
             <button
               type="button"
               className={styles.permissionToastDismiss}

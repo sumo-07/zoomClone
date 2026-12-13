@@ -540,6 +540,9 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
   const startScreenShare = useCallback(
     async (onTrackReplaced?: (track: MediaStreamTrack | null) => void): Promise<boolean> => {
       if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) {
+        setPermissionError(
+          "Screen sharing is not supported in mobile browsers. Please use a desktop browser to share your screen."
+        );
         return false;
       }
 
@@ -576,7 +579,12 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
         };
 
         return true;
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "NotSupportedError") {
+          setPermissionError(
+            "Screen sharing is not supported in mobile browsers. Please use a desktop browser to share your screen."
+          );
+        }
         // User cancelled screen picker or permission denied
         return false;
       }
