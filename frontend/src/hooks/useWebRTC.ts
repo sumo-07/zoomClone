@@ -1025,8 +1025,10 @@ export function useWebRTC({
       if (disposed || intentionalCloseRef.current) return;
 
       const room = new Room({
-        adaptiveStream: true,
-        dynacast: true,
+        // VideoTile binds MediaStream via el.srcObject instead of track.attach(),
+        // so adaptiveStream/dynacast would see 0 attached elements and pause video tracks.
+        adaptiveStream: false,
+        dynacast: false,
         stopLocalTrackOnUnpublish: false,
         publishDefaults: {
           videoEncoding: CAMERA_VIDEO_ENCODING,
