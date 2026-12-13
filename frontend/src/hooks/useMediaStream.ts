@@ -77,6 +77,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
   const isMutedRef = useRef(initialMuted);
   const isCameraOffRef = useRef(initialCameraOff);
   const facingModeRef = useRef<"user" | "environment">("user");
+  const isSwitchingVideoRef = useRef(false);
   const onScreenEndedCbRef = useRef<((track: MediaStreamTrack | null) => void) | undefined>(undefined);
 
   const refreshInputDevices = useCallback(async () => {
@@ -102,11 +103,15 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
   }, []);
 
   const attachEndedListeners = useCallback((media: MediaStream) => {
-    const handleEnded = () => {
-      syncTrackPresence(cameraStreamRef.current);
-    };
     media.getTracks().forEach((track) => {
-      track.addEventListener("ended", handleEnded, { once: true });
+      track.addEventListener(
+        "ended",
+        () => {
+          if (track.kind === "video" && isSwitchingVideoRef.current) return;
+          syncTrackPresence(cameraStreamRef.current);
+        },
+        { once: true }
+      );
     });
   }, [syncTrackPresence]);
 
@@ -348,6 +353,7 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
   ) => {
     replacement.enabled = kind === "audio" ? !isMutedRef.current : !isCameraOffRef.current;
     if (kind === "video") {
+      isSwitchingVideoRef.current = false;
       replacement.contentHint = "motion";
     }
     const currentCamera = cameraStreamRef.current;
@@ -399,19 +405,33 @@ export function useMediaStream(options: UseMediaStreamOptions = {}): UseMediaStr
           const fallbackName = fallbackErr instanceof DOMException ? fallbackErr.name : "";
           if (fallbackName === "NotReadableError" || fallbackName === "AbortError") {
             // Mobile camera HALs often allow only one active camera sensor at a time.
+            isSwitchingVideoRef.current = true;
             cameraStreamRef.current?.getVideoTracks().forEach((track) => track.stop());
-            return await navigator.mediaDevices.getUserMedia({ audio: false, video: fallbackConstraints });
+            try {
+              return await navigator.mediaDevices.getUserMedia({ audio: false, video: fallbackConstraints });
+            } catch (retryErr) {
+              isSwitchingVideoRef.current = false;
+              syncTrackPresence(cameraStreamRef.current);
+              throw retryErr;
+            }
           }
           throw fallbackErr;
         }
       }
       if (name === "NotReadableError" || name === "AbortError") {
+        isSwitchingVideoRef.current = true;
         cameraStreamRef.current?.getVideoTracks().forEach((track) => track.stop());
-        return await navigator.mediaDevices.getUserMedia({ audio: false, video: primaryConstraints });
+        try {
+          return await navigator.mediaDevices.getUserMedia({ audio: false, video: primaryConstraints });
+        } catch (retryErr) {
+          isSwitchingVideoRef.current = false;
+          syncTrackPresence(cameraStreamRef.current);
+          throw retryErr;
+        }
       }
       throw err;
     }
-  }, []);
+  }, [syncTrackPresence]);
 
   const selectInputDevice = useCallback(async (kind: "audio" | "video", deviceId: string): Promise<boolean> => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return false;
